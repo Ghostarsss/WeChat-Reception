@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Release tag to create (e.g. v1.3.0-ghostar.1)"
         required: true
-        default: "v1.3.0-ghostar.1"
+        default: "v1.3.0-slim.1"
       prerelease:
         description: "Mark as prerelease"
         type: boolean
@@ -98,17 +98,21 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           $notes = @"
-          WeRC Ghostarsss fork build ($env:TAG), based on upstream RulerCor/WeRC v1.3.0.
+          WeChat-Reception 瘦身版第一阶段 ($env:TAG)，基于 RulerCor/WeRC v1.3.0。
 
-          - Download the ``*-setup.exe`` installer below and verify it against ``SHA256SUMS.txt``.
-          - This build is not code-signed yet, so Windows SmartScreen may warn on first run.
-          - Auto-update is not enabled for this fork build yet; update manually from this Releases page.
-          - Supported WeChat builds: 4.2.1.11 (recommended), 4.2.0.53, 4.2.0.52, 4.1.15.13, 4.1.13.7. WeChat 4.2.2 is not adapted yet; please stay on 4.2.1.11 and disable WeChat auto-update.
-          - Original project by RulerCor, MITNC 1.0 non-commercial license. See LICENSE in the repository.
+          - 本阶段已移除 ASR 语音转写的构建与打包，安装包更轻量。
+          - WebView2 改为联网引导安装，安装时需要网络连接以下载 WebView2 运行时。
+          - 保留表情编解码、MCP 与语音编解码功能。
+          - 朋友圈、收藏、资料库与桌面大 UI 的代码删除还在后续阶段，本版尚未移除这些代码。
+          - 下载下方的 ``*-setup.exe`` 安装包，并用 ``SHA256SUMS.txt`` 校验。
+          - 本构建未做代码签名，Windows SmartScreen 首次运行时可能发出警告。
+          - 自动更新未启用，请从本 Releases 页面手动更新。
+          - 支持的微信版本：4.2.1.11（推荐）、4.2.0.53、4.2.0.52、4.1.15.13、4.1.13.7。微信 4.2.2 尚未适配，请停留在 4.2.1.11 并关闭微信自动更新。
+          - 基于 RulerCor 的原项目 WeRC，MITNC 1.0 非商业许可，详见仓库中的 LICENSE。
           "@
           $notes | Set-Content release-notes.md -Encoding utf8
           $assets = Get-ChildItem release-assets | ForEach-Object FullName
-          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeRC $env:TAG",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
+          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeChat-Reception v1.3.0-slim.1",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
           if ($env:PRERELEASE -eq 'true') { $args += '--prerelease' }
           & gh @args
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
