@@ -2181,7 +2181,7 @@ This is free and unencumbered software released into the public domain.
 
 Anyone is free to copy, modify, publish, use, compile, sell, or
 distribute this software, either in source code form or as a compiled
-binary, for any purpose, commercial or non-commercial, and by any
+binary, for any purpose, commercial, and by any
 means.
 
 In jurisdictions that recognize copyright laws, the author or authors
@@ -4460,7 +4460,7 @@ they work for, have signed affidavits dedicating their contributions to the
 public domain and originals of those signed affidavits are stored in a firesafe
 at the main offices of Hwaci. Anyone is free to copy, modify, publish, use,
 compile, sell, or distribute the original SQLite code, either in source code
-form or as a compiled binary, for any purpose, commercial or non-commercial,
+form or as a compiled binary, for any purpose, commercial,
 and by any means.
 
 The previous paragraph applies to the deliverable code and documentation in
@@ -5059,7 +5059,7 @@ A certifier has taken reasonable steps to verify the copyright status of this wo
 
 Dedicator makes this dedication for the benefit of the public at large and to the detriment of the Dedicator's heirs and successors. Dedicator intends this dedication to be an overt act of relinquishment in perpetuity of all present and future rights under copyright law, whether vested or contingent, in the Work. Dedicator understands that such relinquishment of all rights includes the relinquishment of all rights to enforce (by lawsuit or otherwise) those copyrights in the Work.
 
-Dedicator recognizes that, once placed in the public domain, the Work may be freely reproduced, distributed, transmitted, used, modified, built upon, or otherwise exploited by anyone for any purpose, commercial or non-commercial, and in any way, including by methods that have not yet been invented or conceived.
+Dedicator recognizes that, once placed in the public domain, the Work may be freely reproduced, distributed, transmitted, used, modified, built upon, or otherwise exploited by anyone for any purpose, commercial, and in any way, including by methods that have not yet been invented or conceived.
 
 _____
 
