@@ -645,7 +645,7 @@ static uintptr_t core_rva(uintptr_t legacy) {
         case 0x51420: return 0x27ac0;
         case 0x8edb0: return 0x83f60;
         case 0x356dd0: return 0x323b70;
-        case 0x10e390: return 0x107930;
+        case 0x10e390: return 0x76d220;
         case 0x2ba5330: return 0x2c4f330;
         case 0x2ba7940: return 0x2c51a80;
         case 0xe5c720: return 0xe1fae0;
