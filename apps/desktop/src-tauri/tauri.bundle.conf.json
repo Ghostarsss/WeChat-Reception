@@ -13,7 +13,6 @@
       "../../../target/release/werc-emoticon-codec.exe": "werc-emoticon-codec.exe",
       "../../../target/release/werc-sqlcipher-worker.exe": "werc-sqlcipher-worker.exe",
       "../../../target/release/werc-mcp-stdio.exe": "werc-mcp-stdio.exe",
-      "../../../target/release-resources/asr/": "asr/",
       "../../../target/release-resources/licenses/": "licenses/",
       "../../../target/release-resources/open-source-components/": "open-source-components/",
       "../../../target/release-resources/usage.md": "usage.md",

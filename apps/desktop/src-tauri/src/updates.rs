@@ -7,9 +7,9 @@ use werc_domain::AppResult;
 #[path = "portable_update.rs"]
 mod portable;
 
-const RELEASE_PAGE: &str = "https://github.com/Ghostarsss/WeRC/releases";
+const RELEASE_PAGE: &str = "https://github.com/Ghostarsss/WeChat-Reception/releases";
 const UPDATE_ENDPOINT: &str =
-    "https://github.com/Ghostarsss/WeRC/releases/latest/download/latest.json";
+    "https://github.com/Ghostarsss/WeChat-Reception/releases/latest/download/latest.json";
 const MAX_PACKAGE_BYTES: u64 = 512 * 1024 * 1024;
 
 #[derive(Clone, Serialize)]
@@ -275,7 +275,7 @@ pub(super) async fn check_for_update(
             let url = &u.download_url;
             url.scheme() != "https"
                 || url.host_str() != Some("github.com")
-                || !url.path().starts_with("/Ghostarsss/WeRC/releases/download/")
+                || !url.path().starts_with("/Ghostarsss/WeChat-Reception/releases/download/")
         }) {
             return Err(error(
                 "UPDATE_SOURCE_INVALID",

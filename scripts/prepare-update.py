@@ -18,7 +18,7 @@ if not key or not Path(key).is_file() or not Path(str(key) + '.pub').is_file():
 if Path(str(key) + '.pub').read_text().strip() != trusted:
     raise SystemExit('Signing key does not match the public key shipped by WeRC.')
 
-base = f'https://github.com/Ghostarsss/WeRC/releases/download/v{VERSION}'
+base = f'https://github.com/Ghostarsss/WeChat-Reception/releases/download/v{VERSION}'
 platforms = {}
 for target, suffix in [('nsis', 'setup.exe'), ('portable', 'portable.zip')]:
     asset = folder / f'{RELEASE_NAME}-windows-x64-{suffix}'

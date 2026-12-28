@@ -73,21 +73,9 @@ try {
     Restore-WeRCEnvironment $previous
     if ($PrepareOnly) { return }
 
-    & (Join-Path $PSScriptRoot 'build-asr.ps1')
-    $download = Join-Path $target 'downloads'
-    $modelDir = Join-Path $target 'asr/models'
-    $sherpaDir = Join-Path $target 'sherpa-verification/components/sherpa'
-    New-Item -ItemType Directory -Force -Path $download,$modelDir,$sherpaDir | Out-Null
-    $model = Get-Content -LiteralPath 'native/asr/MODEL.json' -Raw -Encoding UTF8 | ConvertFrom-Json
-    Get-Asset "https://huggingface.co/$($model.repository)/resolve/$($model.revision)/$($model.model)" (Join-Path $modelDir $model.model) $model.sha256
-    $sherpa = Get-Content -LiteralPath 'native/asr/SHERPA.json' -Raw -Encoding UTF8 | ConvertFrom-Json
-    $archive = Join-Path $download 'sherpa-runtime.tar.bz2'
-    Get-Asset $sherpa.url $archive $sherpa.sha256
-    $items = @(& tar.exe -tf $archive | Where-Object { $_ -match '^[a-zA-Z0-9._-]+/bin/sherpa-onnx-offline\.exe$' })
-    if ($LASTEXITCODE -ne 0 -or $items.Count -ne 1) { throw 'Expected one Sherpa executable' }
-    & tar.exe -xf $archive -C $scratch $items[0]
-    if ($LASTEXITCODE -ne 0) { throw 'Sherpa extraction failed' }
-    Copy-Item -LiteralPath (Join-Path $scratch $items[0]) -Destination $sherpaDir
+    # WeChat-Reception slim build: ASR (whisper.cpp + model + Sherpa runtime)
+    # is not built or downloaded. Voice messages still download/send via the
+    # voice codec; transcription is left to the backend.
     & (Join-Path $PSScriptRoot 'release-v1.ps1')
 } finally {
     Restore-WeRCEnvironment $previous

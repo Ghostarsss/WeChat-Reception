@@ -44,7 +44,7 @@
     "shortDescription": "微信能力桌面平台与通用原生 API",
     "windows": {
       "webviewInstallMode": {
-        "type": "offlineInstaller",
+        "type": "downloadBootstrapper",
         "silent": true
       },
       "nsis": {

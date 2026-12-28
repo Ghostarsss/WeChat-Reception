@@ -24,24 +24,13 @@ for source, name in [
     ('native/silk/Skype-LICENSE.txt', 'Skype-SILK.txt'),
     ('native/silk/wrapper-MIT.txt', 'silk-rs-MIT.txt'),
     ('apps/desktop/src/assets/fonts/Saira-OFL.txt', 'Saira-OFL.txt'),
-    ('native/asr/whisper.cpp-1.9.5/LICENSE', 'whisper-cpp-MIT.txt'),
 ]: copy(source, 'licenses/' + name)
 for source, name in [('docs/usage.md','usage.md'), ('docs/bot-client.md','bot-client.md'),
                      ('docs/release-notes.md','release-notes.md'), ('contracts/openapi.json','openapi.json')]:
     copy(source, name)
 
-whisper = root / 'target/asr/whisper-cli.exe'
-evidence = json.loads((root / 'target/asr/build-evidence.json').read_text(encoding='utf-8-sig'))
-assert hashlib.sha256(whisper.read_bytes()).hexdigest() == evidence['sha256']
-assert hashlib.sha256((root/'native/asr/windows-utf8.manifest').read_bytes()).hexdigest() == evidence['utf8_manifest_sha256']
-copy(whisper, 'asr/whisper-cli.exe')
-tiny = json.loads((root / 'native/asr/MODELS.json').read_text(encoding='utf-8-sig'))['models'][0]
-data = (root / 'target/asr/models/ggml-tiny.bin').read_bytes()
-assert len(data) == tiny['size'] and hashlib.sha256(data).hexdigest() == tiny['sha256']
-copy('target/asr/models/ggml-tiny.bin', 'asr/models/ggml-tiny.bin')
-copy('target/sherpa-verification/components/sherpa/sherpa-onnx-offline.exe',
-     'asr/sherpa/sherpa-onnx-offline.exe')
-# Other model weights are optional. Do not redistribute models with unspecified licenses.
+# WeChat-Reception slim build: no ASR resources (whisper-cli, ggml model,
+# Sherpa runtime) are packaged.
 
 # App-local deployment: the desktop must also work without a globally installed
 # Visual C++ redistributable. Copy only the official x64 CRT redistributable set.
@@ -53,7 +42,6 @@ assert candidates, 'Official x64 VC redistributable directory unavailable'
 crt = candidates[-1]
 for path in crt.glob('*.dll'):
     copy(path, path.name)
-    copy(path, 'asr/' + path.name)
 (out/'licenses/Microsoft-VisualCpp-Runtime.txt').write_text(
     'Microsoft Visual C++ Runtime Libraries\nCopyright (c) Microsoft Corporation. All rights reserved.\n'
     'Unmodified x64 runtime libraries distributed from the Visual Studio REDIST directory.\n'
