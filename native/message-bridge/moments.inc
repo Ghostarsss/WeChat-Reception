@@ -40,7 +40,7 @@ constexpr size_t kFinishedEvent = 0x2a8;
 
 // Exact profile-1 mappings; unsupported builds are rejected by host identity checks.
 static uintptr_t address(uintptr_t rva) {
-    if((core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=15)||!core_base)return 0;
+    if((core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=15&&core_profile_id!=16)||!core_base)return 0;
     switch(rva){
     case kModelCtor:return core_address(core_base,0x43a5190);
     case kModelControlTable:return core_address(core_base,0x91b7a08);
