@@ -1,0 +1,111 @@
+name: Windows Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag to create (e.g. v1.3.0-ghostar.1)"
+        required: true
+        default: "v1.3.0-ghostar.1"
+      prerelease:
+        description: "Mark as prerelease"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup Rust (pinned by rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+
+      - name: Put Strawberry Perl on PATH (native Windows Perl for SQLCipher/OpenSSL)
+        shell: pwsh
+        run: |
+          if (Test-Path 'C:\Strawberry\perl\bin\perl.exe') {
+            Add-Content $env:GITHUB_PATH 'C:\Strawberry\perl\bin'
+            & 'C:\Strawberry\perl\bin\perl.exe' -e 'print $^O'
+          } else {
+            throw 'Strawberry Perl not found on this runner'
+          }
+
+      - name: Show tool versions
+        shell: pwsh
+        run: |
+          node --version; npm --version; python --version
+          cmake --version; ninja --version; rustc --version; cargo --version
+
+      - name: Install frontend dependencies
+        shell: pwsh
+        run: npm ci --ignore-scripts
+
+      - name: Build Windows installer (NSIS)
+        shell: pwsh
+        run: npm run desktop:build
+
+      - name: Collect installer and checksums
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD 'release-assets'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $installers = Get-ChildItem 'target/release/bundle/nsis' -Filter *.exe
+          if (-not $installers) { throw 'No NSIS installer produced' }
+          foreach ($f in $installers) { Copy-Item $f.FullName $out }
+          $lines = foreach ($f in Get-ChildItem $out -Filter *.exe) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($f.Name)"
+          }
+          $lines | Set-Content (Join-Path $out 'SHA256SUMS.txt') -Encoding ascii
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: werc-windows-installer
+          path: release-assets/
+
+      - name: Create GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          $notes = @"
+          WeRC Ghostarsss fork build ($env:TAG), based on upstream RulerCor/WeRC v1.3.0.
+
+          - Download the ``*-setup.exe`` installer below and verify it against ``SHA256SUMS.txt``.
+          - This build is not code-signed yet, so Windows SmartScreen may warn on first run.
+          - Auto-update is not enabled for this fork build yet; update manually from this Releases page.
+          - Supported WeChat builds: 4.2.1.11 (recommended), 4.2.0.53, 4.2.0.52, 4.1.15.13, 4.1.13.7. WeChat 4.2.2 is not adapted yet; please stay on 4.2.1.11 and disable WeChat auto-update.
+          - Original project by RulerCor, MITNC 1.0 non-commercial license. See LICENSE in the repository.
+          "@
+          $notes | Set-Content release-notes.md -Encoding utf8
+          $assets = Get-ChildItem release-assets | ForEach-Object FullName
+          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeRC $env:TAG",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
+          if ($env:PRERELEASE -eq 'true') { $args += '--prerelease' }
+          & gh @args
+          if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
