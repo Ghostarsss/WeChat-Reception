@@ -18,7 +18,6 @@ Press Ctrl+K to find a feature. Check send status in the task history.
 使用说明：usage.md
 API 文档：API接口文档.html（离线可看）、bot-client.md、openapi.json
 兼容与限制：release-notes.md
-仅非商业用途；分享时请保留 licenses 和 open-source-components。
 '''
 PACKAGE_README = f'''WeRC v{VERSION}
 
@@ -32,7 +31,6 @@ PACKAGE_README = f'''WeRC v{VERSION}
 API 接入：双击「API接口文档.html」离线查看。
 使用与兼容说明：{RELEASE_NAME} 目录中的 usage.md 和 release-notes.md。
 退出 WeRC 后替换完整程序目录；不要删除自己的资料目录。
-仅非商业用途；分享时保留随包许可证和开源组件资料。
 '''
 INTERNAL_REPORTS = ('服务器验收报告.md', '功能复查与API文档.md', '剩余验收边界.md',
                     '首次设置与目标核对.md', '微信与分发补充.md')

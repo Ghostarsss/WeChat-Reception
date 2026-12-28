@@ -1,8 +1,8 @@
 # 第三方实现来源
 
-## helper（仅非商业）与 MinHook（BSD）
+## helper与 MinHook（BSD）
 
-`native/helper/`保存用户提供ZIP中未经修改的原生源码与许可，来源及逐文件摘要见`native/helper/SOURCE.json`。`native/message-bridge/common.inc`与`core_version.h`派生自该源码，公开接口、控制器和Rust装配为本工程实现。许可为`LicenseRef-helper-noncommercial-1.0`，允许按原许可进行非商业分发。本项目对来源于 helper 的本机桥接实现作了修改。源码许可原文是`native/helper/LICENSE`，分发运行目录另附`helper-NONCOMMERCIAL.txt`。不得将此派生成分视为MIT或可用于商业产品。
+`native/helper/`保存用户提供ZIP中未经修改的原生源码与许可，来源及逐文件摘要见`native/helper/SOURCE.json`。`native/message-bridge/common.inc`与`core_version.h`派生自该源码，公开接口、控制器和Rust装配为本工程实现。许可为`LicenseRef-helper-noncommercial-1.0`，允许按原许可进行分发。本项目对来源于 helper 的本机桥接实现作了修改。源码许可原文是`native/helper/LICENSE`，分发运行目录另附`helper-NONCOMMERCIAL.txt`。
 
 MinHook 1.3.4原文在`native/helper/native/vendor/minhook-1.3.4/LICENSE.txt`，运行目录附`MinHook-BSD.txt`。上游其他通知保留为`helper-THIRD-PARTY-NOTICES.md`。这里只打包从源码构建的适配组件，不打包微信DLL。
 

@@ -982,7 +982,7 @@ impl CapabilityProvider for ManagedWindowsWechatProvider {
                 };
                 item.execution_mode = Some("native".into());
                 item.requires_user_action = !connected;
-                item.reason = if connected { "已核验收件人；H.264/AAC MP4、1–60秒、最多8MiB；桌面预览批准，授权Bot可直接提交。原生提交和CDN回读与手机送达分别核验，Unknown不重发" } else { "需显式连接已核验的4.1.15.13原生通道；仅个人非商业自用" }.into();
+                item.reason = if connected { "已核验收件人；H.264/AAC MP4、1–60秒、最多8MiB；桌面预览批准，授权Bot可直接提交。原生提交和CDN回读与手机送达分别核验，Unknown不重发" } else { "需显式连接已核验的4.1.15.13原生通道" }.into();
             }
             if item.id == "messages.send_emoticon" {
                 item.evidence = Evidence::Implemented;
@@ -993,7 +993,7 @@ impl CapabilityProvider for ManagedWindowsWechatProvider {
                 };
                 item.execution_mode = Some("native".into());
                 item.requires_user_action = !connected;
-                item.reason = if connected { "已核验收件人；完整GIF、1024边长、120帧/60秒、最多1MiB；桌面预览批准，授权Bot可直接提交。原生构造及提交已核验，手机端未确认，Unknown不重发" } else { "需显式连接已核验的4.1.15.13原生通道；仅个人非商业自用" }.into();
+                item.reason = if connected { "已核验收件人；完整GIF、1024边长、120帧/60秒、最多1MiB；桌面预览批准，授权Bot可直接提交。原生构造及提交已核验，手机端未确认，Unknown不重发" } else { "需显式连接已核验的4.1.15.13原生通道" }.into();
             }
             if item.id == "messages.send_file" {
                 item.evidence = Evidence::Implemented;
@@ -1006,7 +1006,7 @@ impl CapabilityProvider for ManagedWindowsWechatProvider {
                 item.requires_user_action = !connected;
                 item.reason = if connected {
                     "已核验收件人；非空附件最多8MiB、文件名最多120 UTF-8字节；桌面预览批准，授权Bot可直接提交，原生提交不等于自动送达"
-                } else { "需显式连接已核验的4.1.15.13原生通道；仅个人非商业自用" }.into();
+                } else { "需显式连接已核验的4.1.15.13原生通道" }.into();
             }
             if item.id == "messages.send_image" {
                 item.evidence = Evidence::Implemented;
@@ -1019,7 +1019,7 @@ impl CapabilityProvider for ManagedWindowsWechatProvider {
                 item.requires_user_action = !connected;
                 item.reason = if connected {
                     "已核验收件人静态PNG，最多8MiB、4096边长和4194304像素；桌面预览批准，授权Bot可直接提交，原生提交不等于自动送达"
-                } else { "需显式连接已核验的4.1.15.13原生通道；仅个人非商业自用" }.into();
+                } else { "需显式连接已核验的4.1.15.13原生通道" }.into();
             }
             if item.id == "messages.send_voice" {
                 item.evidence = Evidence::Implemented;
@@ -1033,7 +1033,7 @@ impl CapabilityProvider for ManagedWindowsWechatProvider {
                 item.reason = if !codec_available {
                     "需同批通过摘要校验的SILK编码组件"
                 } else if !connected {
-                    "需显式连接已核验的4.1.15.13原生通道；仅个人非商业自用"
+                    "需显式连接已核验的4.1.15.13原生通道"
                 } else {
                     "已核验收件人；16kHz单声道PCM16、20毫秒整帧、最长60秒；桌面批准或授权Bot直接提交，原生提交不等于自动送达"
                 }.into();
@@ -1052,7 +1052,7 @@ impl CapabilityProvider for ManagedWindowsWechatProvider {
                 } else if connected {
                     "文件传输助手、本人或已认证会话的文字发送，单条10000 UTF-8字节；精确任务编号回查可确认服务端接收；接收端送达独立记录，未知结果不重发"
                 } else {
-                    "需显式连接支持构建的原生通道；仅个人非商业自用"
+                    "需显式连接支持构建的原生通道"
                 }
                 .into();
             }

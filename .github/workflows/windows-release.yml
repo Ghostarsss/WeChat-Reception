@@ -107,7 +107,7 @@ jobs:
           - 下载下方的 ``*-setup.exe`` 安装包，并用 ``SHA256SUMS.txt`` 校验。
           - 本构建未做代码签名，Windows SmartScreen 首次运行时可能发出警告。
           - 自动更新未启用，请从本 Releases 页面手动更新。
-          - 基于 RulerCor 的原项目 WeRC，MITNC 1.0 非商业许可，详见仓库中的 LICENSE。
+          - 基于 RulerCor 的原项目 WeRC，MITNC 1.0 许可，详见仓库中的 LICENSE。
           "@
           $notes | Set-Content release-notes.md -Encoding utf8
           $assets = Get-ChildItem release-assets | ForEach-Object FullName

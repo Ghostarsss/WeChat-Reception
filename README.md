@@ -4,7 +4,7 @@ Windows 本机微信接收端（瘦身版），面向 Bot 接入：收实时消�
 
 [下载](https://github.com/Ghostarsss/WeChat-Reception/releases/latest) · 安装版
 
-> 本仓库是 [RulerCor/WeRC](https://github.com/RulerCor/WeRC) 的瘦身 fork，由 Ghostarsss 维护发布。下载请认准本仓库的 Releases，不要与上游或完整版混用。原项目采用 MITNC 1.0 非商业许可，署名与许可说明见文末。
+> 本仓库是 [RulerCor/WeRC](https://github.com/RulerCor/WeRC) 的瘦身 fork，由 Ghostarsss 维护发布。下载请认准本仓库的 Releases，不要与上游或完整版混用。原项目采用 MITNC 1.0 许可，署名与许可说明见文末。
 
 ## 瘦身说明
 

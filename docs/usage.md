@@ -103,4 +103,4 @@ WeRC 自动从 GitHub Release 获取更新，并在发送任务结束后重启�
 
 连接时自动核对实际加载的微信核心文件，并显示当前构建可用的功能。4.1.15.9 可识别适配档案，未开放原生收发。兼容与使用限制见 [版本说明](release-notes.md)。
 
-本软件仅限非商业用途。分享时请保留 `licenses` 和 `open-source-components` 中的许可证及对应开源组件资料。
+分享时请保留 `licenses` 和 `open-source-components` 中的许可证及对应开源组件资料。
