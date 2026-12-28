@@ -30,7 +30,7 @@ static void* __fastcall text_result_send(void* manager,void* output,SharedMessag
         }
         ReleaseSRWLockShared(&receipt_lock);
         if(selected){
-            __try{const auto object=static_cast<const unsigned char*>(message->object);selected=message->control&&*reinterpret_cast<const uintptr_t*>(object)==core_address(core_base,0x8e53588)&&*reinterpret_cast<const uint64_t*>(object+0x118)==capture.expected_type&&native_text_equals(reinterpret_cast<const SmallString*>(object+0xb0),capture.target)&&(!capture.verify_body||native_text_equals(reinterpret_cast<const SmallString*>(object+(core_profile_id==15?0x6e8:0x758)),capture.body));}
+            __try{const auto object=static_cast<const unsigned char*>(message->object);selected=message->control&&*reinterpret_cast<const uintptr_t*>(object)==core_address(core_base,0x8e53588)&&*reinterpret_cast<const uint64_t*>(object+0x118)==capture.expected_type&&native_text_equals(reinterpret_cast<const SmallString*>(object+0xb0),capture.target)&&(!capture.verify_body||native_text_equals(reinterpret_cast<const SmallString*>(object+((core_profile_id==15||core_profile_id==16)?0x6e8:0x758)),capture.body));}
             __except(EXCEPTION_EXECUTE_HANDLER){selected=false;}
         }
         if(selected){prior=TlsGetValue(text_task_tls);tls_set=TlsSetValue(text_task_tls,&task_capture)!=FALSE;}

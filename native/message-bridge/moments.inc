@@ -57,7 +57,7 @@ static uintptr_t address(uintptr_t rva) {
     default:return 0;
     }
 }
-static size_t model_field(size_t offset){return (core_profile_id==5||core_profile_id==14||core_profile_id==15) && offset>=0x30 ? offset+0x10 : offset;}
+static size_t model_field(size_t offset){return (core_profile_id==5||core_profile_id==14||(core_profile_id==15||core_profile_id==16)) && offset>=0x30 ? offset+0x10 : offset;}
 static bool emoticon_account_matches(const SharedMessage& app,const char* expected){return app.object&&app.control&&same_account(expected);}
 
 struct VectorView { void* begin; void* end; void* capacity; };

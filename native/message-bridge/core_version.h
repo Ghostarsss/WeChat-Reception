@@ -962,7 +962,7 @@ static uintptr_t core_moments_address(uintptr_t base, uintptr_t rva) {
 // article navigation is enabled for profile 5.
 static bool core_operation_supported(uint32_t operation){
     const LONG profile=InterlockedCompareExchange(&core_profile_id,0,0);
-    if(profile==15)return (operation>=1&&operation<=62)||operation==70||operation==71;
+    if((profile==15||profile==16))return (operation>=1&&operation<=62)||operation==70||operation==71;
     if(profile==1)return operation>=1&&operation<=71;
     if(profile==14)return operation>=1&&operation<=71&&operation!=69;
     if(profile==5)return operation>=1&&operation<=71&&operation!=69;

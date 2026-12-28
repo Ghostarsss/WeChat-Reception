@@ -41,7 +41,7 @@ static void apply_mention(SharedMessage* output,MentionScope* scope) {
     auto object=output?static_cast<unsigned char*>(output->object):nullptr;
     if(!object || scope->applied || *reinterpret_cast<uintptr_t*>(object)!=core_address(core_base,0x8e53588))
         RaiseException(ERROR_INVALID_DATA,0,0,nullptr);
-    auto members=reinterpret_cast<SmallString*>(object+(core_profile_id==15?0x708:0x778));
+    auto members=reinterpret_cast<SmallString*>(object+((core_profile_id==15||core_profile_id==16)?0x708:0x778));
     if(members->length || members->capacity!=15 || !set_native_string(members,scope->members) || !native_text_equals(members,scope->members))
         RaiseException(ERROR_INVALID_DATA,0,0,nullptr);
     scope->applied=true;
