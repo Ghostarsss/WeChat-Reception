@@ -50,7 +50,7 @@ impl NativeProfile {
                         | NativeFeature::ArticleHistory
                 ),
                 11 => true,
-                15 => matches!(
+                15 | 16 => matches!(
                     feature,
                     NativeFeature::Messaging
                         | NativeFeature::Quotes
@@ -178,6 +178,12 @@ pub const PROFILES: &[NativeProfile] = &[
         version: "4.2.1.11",
         sha256: "e1d01a986b4f23288847b684e9fceb3e1bda873231ae856bb365db5d0bd02bd5",
         layout: 15,
+        enabled: true,
+    },
+    NativeProfile {
+        version: "4.2.1.57",
+        sha256: "1854c90a8a228c3f4e33b355f64e70a82c4c32d99b3dc7314418ec11a84ba7c4",
+        layout: 16,
         enabled: true,
     },
 ];
