@@ -11,12 +11,12 @@
     {
       "path": "LICENSE",
       "size": 3071,
-      "sha256": "5339b5d2b3f8a5f33cd8dba07020d0e304f2c92f14d3ce4a332c5d23c3f163bd"
+      "sha256": "88085a4b679f1a50af826a6a36dcb05ccb6950fb3e1b271931e946a8e2e6cfd9"
     },
     {
       "path": "THIRD_PARTY_NOTICES.md",
       "size": 1205,
-      "sha256": "747a95cbf0e2a285890c4c78c73d3d24be64d156b0b736e3811b808fce39b7b3"
+      "sha256": "2f5eaa7182f37be57c3a368cb15fed7b2177de8a01980b359dff97c5aa330923"
     },
     {
       "path": "native/article_bridge.cpp",
