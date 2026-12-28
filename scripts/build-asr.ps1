@@ -10,9 +10,13 @@ $build = if ([IO.Path]::IsPathRooted($BuildDirectory)) { $BuildDirectory } else 
 if ($Cuda) { $output = Join-Path $output 'cuda' }
 $gpuOptions = if ($Cuda) { @('-DGGML_CUDA=ON', ('-DCMAKE_CUDA_ARCHITECTURES=' + $CudaArchitectures)) } else { @('-DGGML_CUDA=OFF') }
 if (-not (Test-Path -LiteralPath (Join-Path $source 'CMakeLists.txt'))) { throw 'Missing pinned whisper.cpp source; see native/asr/SOURCE.json' }
-& cmake -S $source -B $build -G 'NMake Makefiles' '-DCMAKE_BUILD_TYPE=Release' '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' '-DBUILD_SHARED_LIBS=OFF' '-DGGML_NATIVE=OFF' '-DGGML_AVX=OFF' '-DGGML_AVX2=OFF' '-DGGML_FMA=OFF' '-DGGML_F16C=OFF' '-DGGML_AVX512=OFF' '-DGGML_OPENMP=OFF' '-DGGML_CCACHE=OFF' '-DWHISPER_BUILD_TESTS=OFF' '-DWHISPER_BUILD_SERVER=OFF' '-DWHISPER_CURL=OFF' @gpuOptions
+$cmakeExe = (Get-Command cmake.exe -ErrorAction Stop).Source
+Write-Host "ASR cmake: $cmakeExe"
+Write-Host "ASR source: $source"
+Write-Host "ASR build: $build"
+& $cmakeExe "-S$source" "-B$build" -G 'NMake Makefiles' '-DCMAKE_BUILD_TYPE=Release' '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded' '-DBUILD_SHARED_LIBS=OFF' '-DGGML_NATIVE=OFF' '-DGGML_AVX=OFF' '-DGGML_AVX2=OFF' '-DGGML_FMA=OFF' '-DGGML_F16C=OFF' '-DGGML_AVX512=OFF' '-DGGML_OPENMP=OFF' '-DGGML_CCACHE=OFF' '-DWHISPER_BUILD_TESTS=OFF' '-DWHISPER_BUILD_SERVER=OFF' '-DWHISPER_CURL=OFF' @gpuOptions
 if ($LASTEXITCODE -ne 0) { throw 'ASR configure failed' }
-& cmake --build $build --target whisper-cli
+& $cmakeExe --build $build --target whisper-cli
 if ($LASTEXITCODE -ne 0) { throw 'ASR source build failed' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 Copy-Item -LiteralPath (Join-Path $build 'bin/whisper-cli.exe') -Destination (Join-Path $output 'whisper-cli.exe')
