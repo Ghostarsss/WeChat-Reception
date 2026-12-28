@@ -3,7 +3,10 @@
 Windows 本机微信工具，支持桌面操作与 Bot 接入。  
 A local WeChat companion for Windows, with a desktop app and bot integration.
 
-[下载 / Download](https://github.com/RulerCor/WeRC/releases/latest) · 安装版 / Installer · 便携版 / Portable
+[下载 / Download](https://github.com/Ghostarsss/WeRC/releases/latest) · 安装版 / Installer · 便携版 / Portable
+
+> 本仓库是 [RulerCor/WeRC](https://github.com/RulerCor/WeRC) 的 fork，由 Ghostarsss 维护发布。下载请认准本仓库的 Releases，不要下载上游版本混用。原项目采用 MITNC 1.0 非商业许可，署名与许可说明见文末。
+> This is Ghostarsss's fork of [RulerCor/WeRC](https://github.com/RulerCor/WeRC). Download from this repository's Releases only.
 
 ![WeRC 连接首页 / WeRC connection screen](media/werc-welcome.png)
 
@@ -24,6 +27,7 @@ A local WeChat companion for Windows, with a desktop app and bot integration.
 - Windows 10 1903+ / Windows 11（x64）。
 - 原生收发支持微信 x64 **4.2.1.11（推荐）、4.2.0.53、4.2.0.52、4.1.15.13、4.1.13.7** 的匹配构建。WeRC 检测核心文件并显示当前可用功能。 / Native messaging supports matching WeChat x64 builds of **4.2.1.11 (recommended), 4.2.0.53, 4.2.0.52, 4.1.15.13, and 4.1.13.7**. WeRC checks the core binary and shows available features.
 - **4.2.1.11** 支持三项后台设置、仅自己可见的朋友圈发布及收藏下载。也支持点赞、取消赞、评论、回复和删除本人动态。 / **4.2.1.11** supports three background settings, private Moments publishing, and Favorites downloads. It also supports liking, unliking, commenting, replying, and deleting your own posts.
+- 微信 4.2.2（2026-12-22 发布）尚未适配，请暂时使用推荐的 4.2.1.11，并关闭微信自动更新；适配进展见本仓库 Releases 说明。
 - 请自行安装并登录微信，再按首次启动引导连接。 / Install WeChat separately, sign in, and follow the first-run setup.
 - 历史读取取决于本机保存的数据，无法保证完整。4.2.0.53 群引用的接收端跳转尚未确认。 / History depends on locally available data and may be incomplete. Recipient-side group quote navigation on 4.2.0.53 remains unverified.
 
