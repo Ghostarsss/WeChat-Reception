@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Release tag to create (e.g. v1.3.0-ghostar.1)"
         required: true
-        default: "v1.3.0-slim.3"
+        default: "v1.3.0-slim.4"
       prerelease:
         description: "Mark as prerelease"
         type: boolean
@@ -100,7 +100,7 @@ jobs:
           $notes = @"
           WeChat-Reception 瘦身版 ($env:TAG)，基于 RulerCor/WeRC v1.3.0。
 
-          - 修复微信 4.2.1.57 连接时报 NATIVE_BUILD_UNSUPPORTED：原生桥接白名单遗漏了 Profile 16，本版已补上。
+          - 修复微信 4.2.1.57 连接报 NATIVE_CALL_REJECTED（状态 50）：操作白名单与结构偏移判断补上 Profile 16，并已全仓库审计同类判断。
           - 微信 4.2.1.57 为推荐版本；微信 4.2.2 尚未适配，请关闭微信自动更新，停留在 4.2.1.57。
           - 瘦身版已移除 ASR 语音转写的构建与打包；WebView2 改为联网引导安装。
           - 保留表情编解码、MCP 与语音编解码功能。
@@ -111,7 +111,7 @@ jobs:
           "@
           $notes | Set-Content release-notes.md -Encoding utf8
           $assets = Get-ChildItem release-assets | ForEach-Object FullName
-          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeChat-Reception v1.3.0-slim.3",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
+          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeChat-Reception v1.3.0-slim.4",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
           if ($env:PRERELEASE -eq 'true') { $args += '--prerelease' }
           & gh @args
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
