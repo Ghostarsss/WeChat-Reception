@@ -20,6 +20,6 @@ For Windows 10 version 1903 or later and Windows 11 on x64. Install and sign in 
 - 支持微信 4.2.1.11（推荐）、4.2.0.53、4.2.0.52、4.1.15.13 和 4.1.13.7 的匹配 x64 构建。4.1.15.9 可识别，未开放原生收发。微信设置限匹配的 4.2.1.11、4.2.0.53、4.2.0.52 和原版 4.1.15.13。 / Native messaging requires a matching x64 build of WeChat 4.2.1.11 (recommended), 4.2.0.53, 4.2.0.52, 4.1.15.13 or 4.1.13.7. Version 4.1.15.9 is detection-only. Settings require a matching 4.2 build listed above or the original 4.1.15.13 build.
 - 历史资料受本机缓存和分片范围限制。部分媒体送达后仍可能显示未知。资金和好友状态请回到微信确认。 / Available history depends on local caches and selected database files. Media delivery can remain unknown. Verify payments and friend requests in WeChat.
 - v1.2.5 及更早版本需先手动升级。便携版请保留独立的资料目录，只替换程序目录。 / Versions through v1.2.5 require a manual update first. For portable installations, keep the data directory separate and replace only the app directory.
-[使用说明 / User guide](https://github.com/RulerCor/WeRC/blob/v1.3.0/docs/usage.md) · [Bot 与 MCP / Bot and MCP](https://github.com/RulerCor/WeRC/blob/v1.3.0/docs/bot-client.md)
+
 
 离线说明见程序目录中的 `usage.md`、`API接口文档.html` 与 `bot-client.md`。 / The app directory includes these offline manuals.

@@ -98,8 +98,6 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           $notes = @"
-          WeChat-Reception 瘦身版 ($env:TAG)，基于 RulerCor/WeRC v1.3.0。
-
           - 修复微信 4.2.1.57 连接报 NATIVE_CALL_REJECTED（状态 50）：操作白名单与结构偏移判断补上 Profile 16，并已全仓库审计同类判断。
           - 微信 4.2.1.57 为推荐版本；微信 4.2.2 尚未适配，请关闭微信自动更新，停留在 4.2.1.57。
           - 瘦身版已移除 ASR 语音转写的构建与打包；WebView2 改为联网引导安装。
@@ -107,7 +105,6 @@ jobs:
           - 下载下方的 ``*-setup.exe`` 安装包，并用 ``SHA256SUMS.txt`` 校验。
           - 本构建未做代码签名，Windows SmartScreen 首次运行时可能发出警告。
           - 自动更新未启用，请从本 Releases 页面手动更新。
-          - 基于 RulerCor 的原项目 WeRC，MITNC 1.0 许可，详见仓库中的 LICENSE。
           "@
           $notes | Set-Content release-notes.md -Encoding utf8
           $assets = Get-ChildItem release-assets | ForEach-Object FullName
