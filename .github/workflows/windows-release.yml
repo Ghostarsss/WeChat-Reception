@@ -63,7 +63,10 @@ jobs:
         run: npm ci --ignore-scripts
 
       - name: Build Windows installer (NSIS)
-        shell: pwsh
+        # Windows PowerShell 5.1 on purpose: the build scripts spawn
+        # powershell.exe, which breaks (Get-FileHash not found) when
+        # launched from pwsh with a polluted PSModulePath.
+        shell: powershell
         run: npm run desktop:build
 
       - name: Collect installer and checksums
