@@ -129,11 +129,17 @@ def xrefs(pe, targets):
             for l in out.strip().splitlines()}
 
 
-def signature(a, b, site_a, site_b, pre, width):
+def signature(a, b, site_a, site_b, pre, width, wildcard=()):
     ba, bb = a.read(site_a - pre, pre + width), b.read(site_b - pre, pre + width)
     if len(ba) < pre + width or len(bb) < pre + width:
         return None
     mask = [x == y for x, y in zip(ba, bb)]
+    # Displacement bytes are layout-dependent: both known builds may share
+    # the top byte by coincidence, but an unknown build need not. Force
+    # them wildcard or the scan rejects builds it should adapt to.
+    for i in wildcard:
+        if 0 <= i < len(mask):
+            mask[i] = False
     if sum(mask) < 20:
         return None
     if hits(a, ba, mask) != [site_a - pre] or hits(b, bb, mask) != [site_b - pre]:
@@ -165,7 +171,10 @@ def main():
             for pre, width in [(32, 64), (16, 64), (32, 96), (64, 96), (32, 128)]:
                 for x in xa[p15[legacy]]:
                     for y in xb[p16[legacy]]:
-                        s = signature(a, b, x, y, pre, width)
+                        # disp32 sits at pre+1..pre+4 relative to the
+                        # signature start (ModRM at pre).
+                        s = signature(a, b, x, y, pre, width,
+                                      wildcard=range(pre + 1, pre + 5))
                         if s:
                             found = (pre, width, s)
                             break
