@@ -281,10 +281,10 @@ pub(super) async fn native_connect(
     let started = std::time::Instant::now();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let _work = application.begin_background_work()?;
-        let slot = application.current_connection_local()?;
-        if slot.account_id.as_deref() != Some(&account_id) || slot.revision != revision {
-            return Err(AppError::new("CONNECTION_CHANGED", "当前微信配置已变化"));
-        }
+        // Same account with a stale revision (e.g. snapshot taken before
+        // the post-upgrade binding refresh) may still connect; a
+        // different current account is rejected inside.
+        application.ensure_native_connect_slot_local(&account_id, &revision)?;
         let binding = application
             .bindings_local()?
             .into_iter()

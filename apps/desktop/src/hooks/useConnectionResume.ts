@@ -75,6 +75,10 @@ export function useConnectionResume(enabled:boolean,data:Bootstrap,nativeStatus:
           if(current.current_connection.account_id!==accountId||current.current_connection.selection_required||!preference()?.connect)return;
           const ids=await command<number[]>('native_processes',{accountId});
           if(!preference()?.connect)return;
+          // native_processes may refresh the binding after a WeChat
+          // upgrade; re-read the slot before connect.
+          const fresh=await command<ResumeConnectionStatus>('resume_connection_status');
+          if(fresh.current_connection.account_id!==accountId||fresh.current_connection.selection_required||!preference()?.connect)return;
           if(ids.length!==1){
             failedProcess=null;
             show(kind,ids.length?'发现多个微信进程，请到连接页选择。':'等待同一账号登录微信，登录后自动恢复连接。');
@@ -82,7 +86,7 @@ export function useConnectionResume(enabled:boolean,data:Bootstrap,nativeStatus:
           }
           if(ids[0]===failedProcess&&Date.now()<retryAfter){show(kind,failedMessage);return;}
           try{
-            status=await command<NativeStatus>('native_connect',{accountId,revision:current.current_connection.revision,processId:ids[0]});
+            status=await command<NativeStatus>('native_connect',{accountId,revision:fresh.current_connection.revision,processId:ids[0]});
             if(!status.connected)throw Object.assign(new Error(status.error_code??'微信连接尚未恢复。'),{code:status.error_code});
             await refresh();
           }catch(error){

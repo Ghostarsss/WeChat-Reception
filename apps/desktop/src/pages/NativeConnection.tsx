@@ -22,7 +22,11 @@ export function NativeConnection({accountId,...workbench}:Workbench&{accountId:s
     const ids=selected?[selected]:await detect();
     if(ticket!==generation.current)return;
     if(ids.length!==1){setError(ids.length?'检测到多个微信进程，请在下方选择需要连接的进程。':'未检测到已绑定的微信进程，请先打开并登录电脑微信。');return;}
-    const next=await command<NativeStatus>('native_connect',{accountId,revision:data.current_connection.revision,processId:ids[0]}).catch(e=>{throw new Error(nativeConnectionErrorText(e));});
+    // Re-read the slot: detect() may have refreshed the binding after a
+    // WeChat upgrade, so this page's snapshot revision may be stale.
+    const fresh=await command<{current_connection:{account_id:string|null;revision:string}}>('resume_connection_status').catch(()=>null);
+    const revision=fresh&&fresh.current_connection.account_id===accountId?fresh.current_connection.revision:data.current_connection.revision;
+    const next=await command<NativeStatus>('native_connect',{accountId,revision,processId:ids[0]}).catch(e=>{throw new Error(nativeConnectionErrorText(e));});
     if(ticket===generation.current){statusWrite.current++;setStatus(next);setPollError('');}
     if(next.connected&&next.account_id===accountId)rememberConnection(accountId,true);
   }
