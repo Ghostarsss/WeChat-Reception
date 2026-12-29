@@ -712,14 +712,28 @@ pub(super) async fn native_received_image_preview(
 
 #[tauri::command]
 pub(super) async fn native_received_voice_asset(
+    app: tauri::AppHandle,
     state: State<'_, DesktopState>,
     account_id: String,
     position: i64,
-) -> Result<Option<werc_domain::file::FileAsset>, AppError> {
-    run_local(state, move |app| {
-        app.received_voice_file_asset_local(&account_id, position)
+) -> Result<werc_application::ReceivedVoiceStatus, AppError> {
+    let status = run_local(state, move |app| {
+        app.received_voice_status_local(&account_id, position)
     })
-    .await
+    .await?;
+    if let Some(code) = &status.failure_code {
+        // Step + error code only; never message content or XML values.
+        diagnostics::record(&app, "voice-backfill", &AppError::new(code, "语音回填失败"));
+        if !status.xml_attributes.is_empty() {
+            diagnostics::event(
+                &app,
+                "voice-backfill",
+                &format!("VOICEMSG_ATTRS_{}", status.xml_attributes.join("_").to_ascii_uppercase()).chars().take(128).collect::<String>(),
+                None,
+            );
+        }
+    }
+    Ok(status)
 }
 #[tauri::command]
 pub(super) async fn native_received_voice_preview(

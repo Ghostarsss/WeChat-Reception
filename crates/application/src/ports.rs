@@ -248,6 +248,10 @@ pub trait Repository: Send + Sync {
         limit: u32,
     ) -> AppResult<Vec<(i64, werc_domain::receive::ProtectedReceivedText)>>;
     fn received_text_position(&self, account: &str, id: &str) -> AppResult<Option<i64>>;
+    /// Delete one stored observation by position (empty-row cleanup).
+    fn delete_received_text(&self, _account: &str, _position: i64) -> AppResult<usize> {
+        Ok(0)
+    }
     fn received_text_by_id(
         &self,
         account: &str,

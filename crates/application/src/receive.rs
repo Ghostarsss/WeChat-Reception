@@ -14,21 +14,23 @@ fn scope(account: &str, id: &str) -> String {
 }
 
 
-/// Intermediate file-upload observations (appmsg subtype 6 without the full
-/// download descriptor) are sync stages of a file that arrives complete in a
-/// later observation. Storing them yields empty "file or app message" rows
-/// with unknown authors, so they are consumed but not stored.
+/// Intermediate file-upload observations are sync stages of a file that
+/// arrives complete in a later observation. Storing them yields empty
+/// "file or app message" rows with unknown authors, so they are consumed
+/// but not stored. Suppression no longer depends on parsing the appmsg
+/// subtype (which itself can fail on intermediate XML): any type-49
+/// observation that produces no display card and no complete file
+/// descriptor has nothing renderable or downloadable. Link/mini-program/
+/// quote cards are kept because they produce a card.
 fn incomplete_file_observation(
     sender_id: &str,
     target: &str,
     route: Option<&ReceivedRoute>,
     message: &ReceivedText,
 ) -> bool {
-    if message.message_type != 49 || message.metadata.is_none() {
+    if message.message_type != 49 {
         return false;
     }
-    // received_xml strips the group transport prefix only for an
-    // authenticated group route.
     let payload = ReceivedTextPayload {
         schema_version: 3,
         account_id: String::new(),
@@ -41,15 +43,28 @@ fn incomplete_file_observation(
         group_author_id: None,
         group_at_user_list: None,
     };
-    let Some(xml) = werc_domain::message_card::received_xml(&payload) else {
-        return false;
-    };
-    if werc_domain::message_card::app_subtype(49, xml) != Ok(Some(6)) {
+    if werc_domain::message_card::display_received(&payload).0.is_some() {
         return false;
     }
     let mut probe = message.clone();
-    probe.metadata = Some(xml.to_owned());
+    probe.metadata = werc_domain::message_card::received_xml(&payload).map(str::to_owned);
     werc_domain::received_media::file_descriptor(&probe).is_err()
+}
+
+/// Stored-row variant used by the one-time cleanup of empty file rows that
+/// were ingested before suppression existed: type 49, no card, incomplete
+/// descriptor, and no resolved author.
+fn empty_file_row(payload: &ReceivedTextPayload) -> bool {
+    payload.message.message_type == 49
+        && werc_domain::receive::MessageAuthor::from_received(payload)
+            .id
+            .is_none()
+        && incomplete_file_observation(
+            &payload.sender_id,
+            &payload.target_id,
+            payload.route.as_ref(),
+            &payload.message,
+        )
 }
 
 impl Application {
@@ -337,6 +352,40 @@ impl Application {
             .map(|(position, record)| self.project_received_text(account, position, record))
             .collect()
     }
+    /// One-time cleanup of already-stored empty type-49 rows (incomplete
+    /// descriptor, no card, unknown author). Payloads are encrypted, so
+    /// this scans decrypted rows in pages; deletion is by position and
+    /// cascades to author-pending/link rows. Positions are AUTOINCREMENT
+    /// and never reused, so gaps are harmless for position>after paging.
+    /// Returns how many rows were removed. Safe to call repeatedly.
+    pub fn cleanup_empty_file_rows_local(&self, account: &str) -> AppResult<usize> {
+        let _guard = self
+            .receive_guard
+            .lock()
+            .map_err(|_| AppError::internal())?;
+        let mut after = 0i64;
+        let mut doomed: Vec<i64> = Vec::new();
+        loop {
+            let page = self.repository.received_texts(account, after, 200)?;
+            if page.is_empty() {
+                break;
+            }
+            for (position, record) in page {
+                after = position;
+                // A row that no longer decrypts is left untouched.
+                if let Ok(payload) = self.decrypt_received_text(account, record) {
+                    if empty_file_row(&payload) {
+                        doomed.push(position);
+                    }
+                }
+            }
+        }
+        let mut removed = 0;
+        for position in doomed {
+            removed += self.repository.delete_received_text(account, position)?;
+        }
+        Ok(removed)
+    }
     fn project_received_text(
         &self,
         account: &str,
@@ -509,7 +558,8 @@ impl Application {
 
 #[cfg(test)]
 mod incomplete_file_tests {
-    use super::incomplete_file_observation;
+    use super::{empty_file_row, incomplete_file_observation};
+    use werc_domain::receive::ReceivedTextPayload;
     use werc_domain::receive::{ReceivedRoute, ReceivedText};
 
     fn message(xml: &str) -> ReceivedText {
@@ -540,6 +590,40 @@ mod incomplete_file_tests {
     #[test]
     fn complete_file_is_kept() {
         assert!(!incomplete_file_observation("wxid_me", "filehelper", None, &message(COMPLETE)));
+    }
+    #[test]
+    fn unparseable_or_unknown_subtype_without_card_is_suppressed() {
+        // Subtype element missing entirely (previous condition missed this).
+        let no_type = "<msg><appmsg><title>a.dat</title><appattach><totallen>10</totallen></appattach></appmsg></msg>";
+        assert!(incomplete_file_observation("wxid_me", "filehelper", None, &message(no_type)));
+        // Unknown subtype with no card and no descriptor.
+        let unknown = "<msg><appmsg><title>a.dat</title><type>99</type></appmsg></msg>";
+        assert!(incomplete_file_observation("wxid_me", "filehelper", None, &message(unknown)));
+        // No metadata at all.
+        let mut bare = message("");
+        bare.metadata = None;
+        assert!(incomplete_file_observation("wxid_me", "filehelper", None, &bare));
+    }
+    #[test]
+    fn empty_file_row_requires_unknown_author() {
+        let payload = |author: Option<String>| ReceivedTextPayload {
+            schema_version: 3,
+            account_id: "a".into(),
+            id: "i".into(),
+            sender_id: "wxid_me".into(),
+            target_id: "123@chatroom".into(),
+            route: Some(ReceivedRoute {
+                sender: "wxid_me".into(),
+                receiver: "123@chatroom".into(),
+                conversation: "123@chatroom".into(),
+            }),
+            observed_at: String::new(),
+            message: message(INCOMPLETE),
+            group_author_id: author,
+            group_at_user_list: None,
+        };
+        assert!(empty_file_row(&payload(None)));
+        assert!(!empty_file_row(&payload(Some("wxid_member".into()))));
     }
     #[test]
     fn link_subtype_is_unaffected() {

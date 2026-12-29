@@ -58,6 +58,7 @@ mod receive;
 mod receive_author;
 mod received_emoticon;
 mod received_media;
+pub use received_media::ReceivedVoiceStatus;
 mod received_video;
 pub mod recipients;
 mod recovery;

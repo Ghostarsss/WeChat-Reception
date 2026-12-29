@@ -341,6 +341,44 @@ impl SqliteRepository {
             .find(|(p, r)| *p == position && r.id == id)
             .map(|(_, r)| r))
     }
+    pub(crate) fn delete_received_text_store(
+        &self,
+        account: &str,
+        position: i64,
+    ) -> AppResult<usize> {
+        let mut c = self.connection()?;
+        let tx = c
+            .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+            .map_err(|_| AppError::internal())?;
+        // Decrement retained-history usage in step with the insert trigger;
+        // foreign keys cascade to author-pending and media link rows.
+        let bytes: Option<i64> = tx
+            .query_row(
+                "SELECT length(ciphertext)+length(wrapped_key) FROM received_texts WHERE account_id=?1 AND position=?2",
+                params![account, position],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| AppError::internal())?;
+        let Some(bytes) = bytes else {
+            return Ok(0);
+        };
+        let changed = tx
+            .execute(
+                "DELETE FROM received_texts WHERE account_id=?1 AND position=?2",
+                params![account, position],
+            )
+            .map_err(|_| AppError::internal())?;
+        if changed == 1 {
+            tx.execute(
+                "UPDATE receive_usage SET messages=max(messages-1,0),bytes=max(bytes-?2,0) WHERE account_id=?1",
+                params![account, bytes],
+            )
+            .map_err(|_| AppError::internal())?;
+        }
+        tx.commit().map_err(|_| AppError::internal())?;
+        Ok(changed)
+    }
     pub(crate) fn received_texts_store(
         &self,
         account: &str,

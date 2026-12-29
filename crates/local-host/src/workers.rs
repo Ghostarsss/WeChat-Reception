@@ -95,14 +95,27 @@ pub(super) fn start(
     let receiver_application = application.clone();
     let receive_events = events.clone();
     jobs.push(runtime.spawn(async move {
+        // One-time-per-account cleanup of empty file rows stored before
+        // suppression existed; runs on first connected receive cycle.
+        let mut cleaned_accounts = std::collections::HashSet::new();
         loop {
             let provider = native_provider.clone();
             let receiver = receiver_application.clone();
             let events = receive_events.clone();
+            let cleanup_account = provider
+                .status()
+                .ok()
+                .and_then(|status| status.account_id)
+                .filter(|account| cleaned_accounts.insert(account.clone()));
             let _ = tokio::task::spawn_blocking(move || {
                 let Ok(_work) = receiver.begin_background_work() else {
                     return;
                 };
+                if let Some(account) = &cleanup_account {
+                    if let Err(e) = receiver.cleanup_empty_file_rows_local(account) {
+                        events(WorkerEvent::Error("receive", &e));
+                    }
+                }
                 if let Ok(status) = provider.status()
                     && let Some(account) = status.account_id
                 {
