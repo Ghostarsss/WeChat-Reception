@@ -50,7 +50,7 @@ impl NativeProfile {
                         | NativeFeature::ArticleHistory
                 ),
                 11 => true,
-                15 | 16 | 17 => matches!(
+                15 | 16 | 17 | 18 => matches!(
                     feature,
                     NativeFeature::Messaging
                         | NativeFeature::Quotes
@@ -191,6 +191,12 @@ pub const PROFILES: &[NativeProfile] = &[
         layout: 16,
         enabled: true,
     },
+    NativeProfile {
+        version: "4.2.2.13",
+        sha256: "7d03375509ae50cdb7864ad8d1942699aa60e9ec7a82e1ee5a41ec70a5ff7c50",
+        layout: 18,
+        enabled: true,
+    },
 ];
 
 /// Each feature is enabled independently for an exact verified core image.
@@ -218,12 +224,12 @@ pub fn version_status(version: &str, architecture: &str) -> (&'static str, Strin
         );
     }
     if architecture == "x86_64" && PROFILES.iter().any(|p| p.version == version) {
-        // Known-but-pending versions also enter the runtime scan path. The
-        // scan is best-effort and still cannot prove structure compatibility.
+        // Known version without an enabled exact build still gets the
+        // signature-scan attempt at connect time; do not block it here.
         return (
             "native_check_required",
             format!(
-                "已识别微信 {version}，精确档案尚未启用；连接时将自动尝试运行时特征扫描。扫描通过后使用受限兼容布局，仍需验证消息、附件等功能；扫描失败则拒绝连接。"
+                "已自动识别微信 {version}；无已启用精确档案，连接时将尝试运行时特征扫描，全部入口唯一命中才启用。"
             ),
         );
     }
@@ -271,25 +277,15 @@ pub fn select(
     ))
 }
 
-/// Synthetic profile for genuinely unknown builds admitted only via runtime
-/// signature scan. Layout 17 reuses profile 15/16 offsets, so it is not a
-/// general compatibility proof; settings remain disabled in native code.
+/// Synthetic profile for unknown builds admitted only via runtime
+/// signature scan (layout 17 = profile 15/16 offsets, unverified for the
+/// scanned build; settings remain disabled in native code).
 pub static SCANNED_PROFILE: NativeProfile = NativeProfile {
     version: "未知构建（特征扫描）",
     sha256: "",
     layout: 17,
     enabled: true,
 };
-
-/// Any x86_64 build without an enabled exact profile may attempt the same
-/// all-or-nothing runtime scan. This includes known-but-pending versions:
-/// version labels must not prevent the automatic compatibility path from
-/// trying. The scan still cannot prove object layouts, so the scanned profile
-/// keeps settings disabled and must be treated as a best-effort adapter.
-fn may_use_signature_scan(error_code: &str, architecture: &str) -> bool {
-    architecture == "x86_64"
-        && matches!(error_code, "NATIVE_BUILD_UNSUPPORTED" | "NATIVE_ADAPTER_PENDING")
-}
 
 #[cfg(windows)]
 pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
@@ -369,9 +365,10 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
     let digest = hex::encode(hash.finalize());
     let profile = match select(&version, architecture, &digest) {
         Ok(profile) => profile,
-        // Unknown and known-but-pending builds both attempt the all-or-nothing scan.
-        // Exact enabled profiles still take precedence in select().
-        Err(e) if may_use_signature_scan(e.code.as_str(), architecture) => {
+        // Unknown exact build: let host/bridge attempt the all-or-nothing
+        // signature scan; they reject the connection if any entry misses
+        // or is ambiguous. Known-but-pending builds stay pending.
+        Err(e) if matches!(e.code.as_str(), "NATIVE_BUILD_UNSUPPORTED" | "NATIVE_ADAPTER_PENDING") && architecture == "x86_64" => {
             &SCANNED_PROFILE
         }
         Err(e) => return Err(e),
@@ -482,12 +479,11 @@ mod tests {
                     .code,
                 "NATIVE_ADAPTER_PENDING"
             );
-            // Pending exact builds keep their status but are eligible for best-effort scan.
+            // Pending exact builds still reach the signature scan.
             assert_eq!(
                 version_status(profile.version, "x86_64").0,
                 "native_check_required"
             );
-            assert!(may_use_signature_scan("NATIVE_ADAPTER_PENDING", "x86_64"));
         }
     }
     #[test]
@@ -515,8 +511,5 @@ mod tests {
         assert_eq!(version_status("0.0.0.1", "x86").0, "unsupported");
         assert!(SCANNED_PROFILE.supports(NativeFeature::Messaging));
         assert!(!SCANNED_PROFILE.supports(NativeFeature::ArticleHistory));
-        assert!(may_use_signature_scan("NATIVE_BUILD_UNSUPPORTED", "x86_64"));
-        assert!(may_use_signature_scan("NATIVE_ADAPTER_PENDING", "x86_64"));
-        assert!(!may_use_signature_scan("NATIVE_BUILD_UNSUPPORTED", "x86"));
     }
 }

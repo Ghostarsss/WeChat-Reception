@@ -166,7 +166,7 @@ static bool account_snapshot(char* output) {
             return ascii_id(output,128) && std::strcmp(output,"filehelper");
         } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     }
-        if (!core_base || (core_profile_id != 1 && (core_profile_id!=5&&core_profile_id!=14) && core_profile_id != 6 && core_profile_id != 7 && core_profile_id != 8 && core_profile_id != 9 && core_profile_id != 10 && core_profile_id != 12 && core_profile_id != 13 && core_profile_id != 15 && core_profile_id != 16)) return false;
+        if (!core_base || (core_profile_id != 1 && (core_profile_id!=5&&core_profile_id!=14) && core_profile_id != 6 && core_profile_id != 7 && core_profile_id != 8 && core_profile_id != 9 && core_profile_id != 10 && core_profile_id != 12 && core_profile_id != 13 && core_profile_id != 15 && core_profile_id != 16 && core_profile_id != 18)) return false;
         auto app = *reinterpret_cast<unsigned char**>(core_address(core_base,0xb912690));
         if (!app || *reinterpret_cast<uintptr_t*>(app) != core_address(core_base,0x8d804e8)) return false;
         auto context = *reinterpret_cast<unsigned char**>(app+0x68);
@@ -511,7 +511,7 @@ static DWORD dispatch(WercPacket& p) {
         const auto core=GetModuleHandleW(L"Weixin.dll");
         if (!core) return ERROR_REVISION_MISMATCH;
         if (!core_fingerprint(core)) return core_scan_status ? core_scan_status : ERROR_REVISION_MISMATCH;
-        if ((core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=6&&core_profile_id!=7&&core_profile_id!=8&&core_profile_id!=9&&core_profile_id!=10&&core_profile_id!=11&&core_profile_id!=12&&core_profile_id!=13&&core_profile_id!=15&&core_profile_id!=16)) return ERROR_REVISION_MISMATCH;
+        if ((core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=6&&core_profile_id!=7&&core_profile_id!=8&&core_profile_id!=9&&core_profile_id!=10&&core_profile_id!=11&&core_profile_id!=12&&core_profile_id!=13&&core_profile_id!=15&&core_profile_id!=16&&core_profile_id!=18)) return ERROR_REVISION_MISMATCH;
         core_base=reinterpret_cast<uintptr_t>(core);
         char account[128]{};
         if (!account_snapshot(account)) return ERROR_NOT_LOGGED_ON;
