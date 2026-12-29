@@ -290,26 +290,58 @@ impl Application {
         }
         if single || found.databases.len() == 1 {
             // Numeric order is required: message_10 follows message_9.
-            let database = found
-                .databases
-                .iter()
-                .max_by_key(|s| {
-                    std::path::Path::new(s)
-                        .file_stem()
-                        .and_then(|v| v.to_str())
-                        .and_then(|v| v.strip_prefix("message_"))
-                        .and_then(|v| v.parse::<u64>().ok())
-                        .unwrap_or(0)
-                })
-                .ok_or_else(AppError::internal)?;
-            self.bind_live_source_local(account, database, true)?;
-            let page = match self.prepare_live_filehelper_local(account, database, request_id, true)
-            {
-                Err(e) if matches!(e.code.as_str(), "KEY_REQUIRED" | "KEY_SOURCE_MISMATCH") => {
-                    self.acquire_database_key_local(account, found.process_id, database, true)?;
-                    self.prepare_live_filehelper_local(account, database, request_id, true)?
+            // 单选模式（如朋友圈）从最新分片开始逐个尝试：某分片没有
+            // filehelper 表时换下一个，而不是整窗失败。
+            let mut candidates = found.databases.clone();
+            candidates.sort_by_key(|s| {
+                std::path::Path::new(s)
+                    .file_stem()
+                    .and_then(|v| v.to_str())
+                    .and_then(|v| v.strip_prefix("message_"))
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .unwrap_or(0)
+            });
+            candidates.reverse();
+            let mut last_error = None;
+            let mut page = None;
+            for database in &candidates {
+                self.bind_live_source_local(account, database, true)?;
+                match self.prepare_live_filehelper_local(account, database, request_id, true) {
+                    Ok(prepared) => {
+                        page = Some(prepared);
+                        break;
+                    }
+                    Err(e)
+                        if matches!(e.code.as_str(), "KEY_REQUIRED" | "KEY_SOURCE_MISMATCH") =>
+                    {
+                        self.acquire_database_key_local(
+                            account,
+                            found.process_id,
+                            database,
+                            true,
+                        )?;
+                        match self
+                            .prepare_live_filehelper_local(account, database, request_id, true)
+                        {
+                            Ok(prepared) => {
+                                page = Some(prepared);
+                                break;
+                            }
+                            Err(e) if e.code == "LIVE_CONVERSATION_NOT_IN_SOURCE" => {
+                                last_error = Some(e);
+                            }
+                            Err(e) => return Err(e),
+                        }
+                    }
+                    Err(e) if e.code == "LIVE_CONVERSATION_NOT_IN_SOURCE" => {
+                        last_error = Some(e);
+                    }
+                    Err(e) => return Err(e),
                 }
-                result => result?,
+            }
+            let page = match page {
+                Some(page) => page,
+                None => return Err(last_error.ok_or_else(AppError::internal)?),
             };
             Ok(AutomaticLivePage::Single(page))
         } else {

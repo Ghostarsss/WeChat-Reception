@@ -797,3 +797,22 @@ async fn late_group_author_survives_repository_reopen_without_a_second_message()
         serde_json::json!({"id":"owned-sender-1","source":"wechat_message_database"})
     );
 }
+
+#[test]
+fn automatic_single_view_tolerates_shard_without_filehelper() {
+    use werc_application::backfill::AutomaticLivePage;
+    let f = Fixture::new();
+    f.prepare().unwrap();
+    *f.reader.auto_sources.lock().unwrap() =
+        vec![f.database.to_str().unwrap().into()];
+    f.reader.filehelper_missing.store(true, Ordering::SeqCst);
+    // 朋友圈等只借窗口定位来源的查询：分片无 filehelper 表不应整窗失败。
+    let page = f
+        .app
+        .prepare_automatic_live_local(&f.account, "owned-auto-no-filehelper", true)
+        .unwrap();
+    let AutomaticLivePage::Single(page) = page else {
+        panic!("Expected single source");
+    };
+    assert!(page.rows.is_empty());
+}

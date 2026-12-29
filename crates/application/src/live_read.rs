@@ -140,14 +140,23 @@ impl Application {
         }
         let keys = self.live_keys_local(account)?;
         let key = crate::keyring::key_for(&keys, &salt)?;
-        let window = self.provider.read_live_filehelper(
+        let window = match self.provider.read_live_filehelper(
             account,
             database,
             &key,
             &source,
             before.map(|(a, _)| a),
             &lease.cancel,
-        )?;
+        ) {
+            Ok(window) => window,
+            // 与多分片模式一致：首次开窗时该分片没有 filehelper 表是合法的
+            // 空结果（朋友圈等只借窗口定位来源的查询不应因此失败）；
+            // 续读时锚定表消失仍是 stale，照常报错。
+            Err(e) if e.code == "LIVE_CONVERSATION_NOT_IN_SOURCE" && before.is_none() => {
+                crate::live_multi::empty_window()
+            }
+            Err(e) => return Err(e),
+        };
         lease.check()?;
         if self.live_read_binding(account, database)?.0 != context {
             return Err(AppError::new(

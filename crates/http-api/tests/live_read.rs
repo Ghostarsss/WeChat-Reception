@@ -63,6 +63,7 @@ struct Reader {
     spread_time: AtomicBool,
     voice: AtomicBool,
     voice_missing: AtomicBool,
+    filehelper_missing: AtomicBool,
     legacy_sender: AtomicBool,
     invalid_group: AtomicBool,
     animation_error: AtomicBool,
@@ -1315,6 +1316,12 @@ impl CapabilityProvider for Reader {
         cancel: &AtomicBool,
     ) -> AppResult<LiveWindow> {
         assert_eq!(key, &[0x5a; 32]);
+        if self.filehelper_missing.load(Ordering::SeqCst) && before.is_none() {
+            return Err(AppError::new(
+                "LIVE_CONVERSATION_NOT_IN_SOURCE",
+                "owned missing filehelper",
+            ));
+        }
         let pin =
             werc_wechat_win::live_source::LiveSourcePin::open(std::path::Path::new(database))?;
         pin.require(source_fingerprint)?;
@@ -2291,6 +2298,7 @@ impl Fixture {
             spread_time: AtomicBool::new(false),
             voice: AtomicBool::new(false),
             voice_missing: AtomicBool::new(false),
+            filehelper_missing: AtomicBool::new(false),
             legacy_sender: AtomicBool::new(false),
             invalid_group: AtomicBool::new(false),
             animation_error: AtomicBool::new(false),
