@@ -42,7 +42,11 @@ static void voice_on_task(const VoiceLease* lease) {
     SharedMessage context{},service{},manager{},message{};alignas(16) unsigned char result[128]{};TestResult report{};
     SmallString target=voice_view(p.target,std::strlen(p.target));
     SmallString payload=voice_view(reinterpret_cast<const char*>(lease->stage->bytes.data()),lease->stage->bytes.size()-1);
-    alignas(8) unsigned char options[56]{};
+    // Profile 18 (WeChat 4.2.2.13) voice options grew 0x38 -> 0x68
+    // (added shared_ptr @+0x38 and string @+0x48, both zero-initialized
+    // here); passing the old 56-byte block makes the constructor read
+    // stack garbage as a shared_ptr control block.
+    alignas(8) unsigned char options[104]{};
     *reinterpret_cast<uint32_t*>(options)=4;*reinterpret_cast<uint32_t*>(options+4)=3;
     *reinterpret_cast<uint64_t*>(options+8)=30000;*reinterpret_cast<uint64_t*>(options+48)=15;
     uint32_t duration=p.dropped;bool invoked=false;uint32_t evidence=4;

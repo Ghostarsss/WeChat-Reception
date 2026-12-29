@@ -74,13 +74,30 @@ fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, &'s
             .map_err(|_| "LIVE_VOICE_INVALID")?
             .ok_or("LIVE_VOICE_UNAVAILABLE")?,
     );
-    if length != Some(bytes.len() as i64) || !bytes.starts_with(b"\x02#!SILK_V3") {
-        return Err("LIVE_VOICE_INVALID");
+    if length != Some(bytes.len() as i64) {
+        return Err("LIVE_VOICE_INVALID_LENGTH");
     }
+    // WeChat 4.2.2.x may store voice_data without the leading 0x02
+    // framing byte; normalize to the canonical SILK stream. Any other
+    // header remains invalid (no guessing at encrypted/foreign data).
+    let normalized;
+    let bytes: &[u8] = if bytes.starts_with(b"\x02#!SILK_V3") {
+        &bytes
+    } else if bytes.starts_with(b"#!SILK_V3") {
+        normalized = {
+            let mut v = Vec::with_capacity(bytes.len() + 1);
+            v.push(0x02);
+            v.extend_from_slice(&bytes);
+            Zeroizing::new(v)
+        };
+        &normalized
+    } else {
+        return Err("LIVE_VOICE_INVALID_HEADER");
+    };
     if rows.next().map_err(|_| "LIVE_VOICE_READ_FAILED")?.is_some() {
         return Err("LIVE_VOICE_AMBIGUOUS");
     }
-    Ok(Some(hex::encode(&*bytes)))
+    Ok(Some(hex::encode(bytes)))
 }
 
 pub(crate) fn read(
@@ -193,6 +210,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn voice_without_framing_byte_is_normalized() {
+        let c = fixture();
+        let anchor = LiveVoiceAnchor {
+            username: None,
+            server_id: "42".into(),
+            timestamp: 1700000000,
+            timestamp_tolerance: 0,
+        };
+        insert(&c, 1, anchor.timestamp, 42, b"#!SILK_V3\x01\x00\x01");
+        assert_eq!(
+            query(&c, &anchor).unwrap(),
+            Some(hex::encode(b"\x02#!SILK_V3\x01\x00\x01"))
+        );
+    }
     fn tolerant_anchor(tolerance: i64) -> LiveVoiceAnchor {
         LiveVoiceAnchor {
             username: None,
