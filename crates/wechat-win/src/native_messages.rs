@@ -315,6 +315,24 @@ impl Transport {
                 ));
             }
             if request.u32(8) == 1 {
+                let status = result.u32(12);
+                if (0xE11000..0xE14000).contains(&status) {
+                    let kind = (status >> 12) & 0xf;
+                    let index = status & 0xfff;
+                    let (code, what) = match kind {
+                        1 => ("NATIVE_SCAN_MISS", "未命中"),
+                        2 => ("NATIVE_SCAN_AMBIGUOUS", "多处命中（歧义）"),
+                        _ => ("NATIVE_SCAN_VALIDATION_FAILED", "运行时校验失败"),
+                    };
+                    return Err(AppError::new(
+                        code,
+                        &format!(
+                            "未知微信构建特征扫描失败：第 {} 条入口签名{}；已安全拒绝连接，未猜测任何地址。请保留现有安装并反馈此错误码。",
+                            index + 1,
+                            what
+                        ),
+                    ));
+                }
                 let detail = match result.u32(12) {
                     1306 => Some((
                         "NATIVE_BUILD_UNSUPPORTED",

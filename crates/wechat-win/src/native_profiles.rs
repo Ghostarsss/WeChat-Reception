@@ -218,10 +218,12 @@ pub fn version_status(version: &str, architecture: &str) -> (&'static str, Strin
         );
     }
     if architecture == "x86_64" && PROFILES.iter().any(|p| p.version == version) {
+        // Known version without an enabled exact build still gets the
+        // signature-scan attempt at connect time; do not block it here.
         return (
-            "adapter_pending",
+            "native_check_required",
             format!(
-                "已自动识别微信 {version}；此版本的完整原生适配尚未通过验证，当前不能原生收发。"
+                "已自动识别微信 {version}；无已启用精确档案，连接时将尝试运行时特征扫描，全部入口唯一命中才启用。"
             ),
         );
     }
@@ -346,7 +348,7 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
             break;
         }
         total += n;
-        if total > 256 * 1024 * 1024 {
+        if total > 512 * 1024 * 1024 {
             return Err(AppError::new(
                 "NATIVE_BUILD_UNSUPPORTED",
                 "微信核心模块超出适配档案范围",
@@ -360,7 +362,7 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
         // Unknown exact build: let host/bridge attempt the all-or-nothing
         // signature scan; they reject the connection if any entry misses
         // or is ambiguous. Known-but-pending builds stay pending.
-        Err(e) if e.code == "NATIVE_BUILD_UNSUPPORTED" && architecture == "x86_64" => {
+        Err(e) if matches!(e.code.as_str(), "NATIVE_BUILD_UNSUPPORTED" | "NATIVE_ADAPTER_PENDING") && architecture == "x86_64" => {
             &SCANNED_PROFILE
         }
         Err(e) => return Err(e),
@@ -471,9 +473,10 @@ mod tests {
                     .code,
                 "NATIVE_ADAPTER_PENDING"
             );
+            // Pending exact builds still reach the signature scan.
             assert_eq!(
                 version_status(profile.version, "x86_64").0,
-                "adapter_pending"
+                "native_check_required"
             );
         }
     }

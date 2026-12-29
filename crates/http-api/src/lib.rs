@@ -109,6 +109,9 @@ impl IntoResponse for ApiError {
             | "NATIVE_FEATURE_UNAVAILABLE"
             | "NATIVE_ADAPTER_PENDING"
             | "NATIVE_BUILD_UNSUPPORTED"
+            | "NATIVE_SCAN_MISS"
+            | "NATIVE_SCAN_AMBIGUOUS"
+            | "NATIVE_SCAN_VALIDATION_FAILED"
             | "CAPABILITY_NOT_IMPLEMENTED"
             | "LIVE_QUERY_UNAVAILABLE"
             | "SCHEDULING_UNAVAILABLE" => StatusCode::NOT_IMPLEMENTED,

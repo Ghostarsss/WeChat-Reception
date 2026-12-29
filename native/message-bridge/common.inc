@@ -233,7 +233,9 @@ static bool core_image_identity(HMODULE core, uint32_t* timestamp, uint32_t* ima
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
+static DWORD core_scan_status = 0;
 static bool core_fingerprint(HMODULE core) {
+    core_scan_status = 0;
     uint32_t timestamp = 0, image_size = 0;
     if (!core_image_identity(core, &timestamp, &image_size)) return false;
     wchar_t path[32768]{};
@@ -245,7 +247,7 @@ static bool core_fingerprint(HMODULE core) {
     // Unknown sizes may still qualify for the signature-scan fallback;
     // exact selection below remains hash+size+timestamp+image-size strict.
     bool valid = GetFileSizeEx(file, &size) && size.QuadPart > 0 &&
-        size.QuadPart <= 256 * 1024 * 1024;
+        size.QuadPart <= 512 * 1024 * 1024;
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     if (valid && BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0) {
@@ -283,8 +285,10 @@ static bool core_fingerprint(HMODULE core) {
                            (section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0};
         }
         uint32_t rvas[core_signature_count]{};
-        if (!core_scan_signatures(sections, nt->FileHeader.NumberOfSections, rvas))
+        if (!core_scan_signatures(sections, nt->FileHeader.NumberOfSections, rvas)) {
+            core_scan_status = core_scan_error_status();
             return false;
+        }
         return core_select_scanned(rvas);
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }

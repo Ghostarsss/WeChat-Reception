@@ -48,7 +48,7 @@ static std::vector<unsigned char> user_token(HANDLE process) {
 }
 static bool hash_file(HANDLE file,const char* expected, CoreVariant* variant=nullptr) {
     LARGE_INTEGER size{};
-    if(!GetFileSizeEx(file,&size) || size.QuadPart<=0 || size.QuadPart>256*1024*1024) return false;
+    if(!GetFileSizeEx(file,&size) || size.QuadPart<=0 || size.QuadPart>512*1024*1024) return false;
     LARGE_INTEGER zero{};if(!SetFilePointerEx(file,zero,nullptr,FILE_BEGIN)) return false;
     BCRYPT_ALG_HANDLE alg=nullptr;BCRYPT_HASH_HANDLE hash=nullptr;
     if(BCryptOpenAlgorithmProvider(&alg,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0) return false;
@@ -103,9 +103,11 @@ static uintptr_t export_rva(HMODULE image,const char* name) {
 // Unknown build fallback: read-only signature scan of the on-disk image.
 // Returns scanned text-entry RVAs for the live-entry hook check, or empty
 // when any signature misses or is ambiguous (build stays unsupported).
+static DWORD scan_error=0;
 static std::vector<uint32_t> scan_core_file(HANDLE file) {
+    scan_error=0;
     LARGE_INTEGER size{};
-    if(!GetFileSizeEx(file,&size) || size.QuadPart<=0 || size.QuadPart>256*1024*1024) return {};
+    if(!GetFileSizeEx(file,&size) || size.QuadPart<=0 || size.QuadPart>512*1024*1024) return {};
     std::vector<unsigned char> image(static_cast<size_t>(size.QuadPart));
     LARGE_INTEGER zero{}; DWORD got=0;
     if(!SetFilePointerEx(file,zero,nullptr,FILE_BEGIN) ||
@@ -128,7 +130,7 @@ static std::vector<uint32_t> scan_core_file(HANDLE file) {
                      image.data()+section[i].PointerToRawData,exec};
     }
     uint32_t rvas[core_signature_count]{};
-    if(!core_scan_signatures(sections,nt->FileHeader.NumberOfSections,rvas)) return {};
+    if(!core_scan_signatures(sections,nt->FileHeader.NumberOfSections,rvas)) {scan_error=core_scan_error_status();return {};}
     std::vector<uint32_t> entries;
     for(size_t i=0;i<core_signature_count;++i)
         if(core_signatures[i].kind==0) entries.push_back(rvas[i]);
@@ -170,7 +172,7 @@ struct Session {
         if(!hash_file(core_file,nullptr,&variant)) {
             // No exact profile: try the all-or-nothing signature scan.
             auto scanned=scan_core_file(core_file);
-            if(scanned.empty()) return ERROR_REVISION_MISMATCH;
+            if(scanned.empty()) return scan_error?scan_error:ERROR_REVISION_MISMATCH;
             variant=CoreVariant::Scanned;
             if(!core_install_layout(exe,core.szExePath,variant)) return ERROR_INVALID_NAME;
             // Live entries must byte-match disk at the scanned RVAs

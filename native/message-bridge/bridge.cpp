@@ -509,7 +509,9 @@ static DWORD dispatch(WercPacket& p) {
     if (op==WercOp::Inspect || op==WercOp::Attach) {
         if (p.pid!=GetCurrentProcessId() || p.process_start!=creation_time(GetCurrentProcess())) return ERROR_INVALID_PARAMETER;
         const auto core=GetModuleHandleW(L"Weixin.dll");
-        if (!core || !core_fingerprint(core) || (core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=6&&core_profile_id!=7&&core_profile_id!=8&&core_profile_id!=9&&core_profile_id!=10&&core_profile_id!=11&&core_profile_id!=12&&core_profile_id!=13&&core_profile_id!=15&&core_profile_id!=16)) return ERROR_REVISION_MISMATCH;
+        if (!core) return ERROR_REVISION_MISMATCH;
+        if (!core_fingerprint(core)) return core_scan_status ? core_scan_status : ERROR_REVISION_MISMATCH;
+        if ((core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=6&&core_profile_id!=7&&core_profile_id!=8&&core_profile_id!=9&&core_profile_id!=10&&core_profile_id!=11&&core_profile_id!=12&&core_profile_id!=13&&core_profile_id!=15&&core_profile_id!=16)) return ERROR_REVISION_MISMATCH;
         core_base=reinterpret_cast<uintptr_t>(core);
         char account[128]{};
         if (!account_snapshot(account)) return ERROR_NOT_LOGGED_ON;

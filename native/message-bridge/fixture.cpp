@@ -80,12 +80,12 @@ static void check_signature_scan() {
     // Duplicate one signature: ambiguous, must reject.
     std::memcpy(text.data() + core_signature_count * 512 + 4096,
                 text.data(), core_signatures[0].length);
-    check(!core_scan_signatures(sections, 2, out), "signature scan ambiguity rejected");
+    check(!core_scan_signatures(sections, 2, out) && core_scan_failed_kind==2 && core_scan_failed_index==0, "signature scan ambiguity rejected");
     // Erase it again and corrupt the original: missing, must reject.
     std::memset(text.data() + core_signature_count * 512 + 4096, 0xcc,
                 core_signatures[0].length);
     text[0] ^= 0xff;
-    check(!core_scan_signatures(sections, 2, out), "signature scan miss rejected");
+    check(!core_scan_signatures(sections, 2, out) && core_scan_failed_kind==1 && core_scan_failed_index==0, "signature scan miss rejected");
 }
 int main(int argc,char**) {
     if(argc>1) return 0; // Owned short-lived controller for orphan recovery tests.
