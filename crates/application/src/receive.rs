@@ -13,6 +13,45 @@ fn scope(account: &str, id: &str) -> String {
     format!("WeRC/received-text/v1/{account}/{id}")
 }
 
+
+/// Intermediate file-upload observations (appmsg subtype 6 without the full
+/// download descriptor) are sync stages of a file that arrives complete in a
+/// later observation. Storing them yields empty "file or app message" rows
+/// with unknown authors, so they are consumed but not stored.
+fn incomplete_file_observation(
+    sender_id: &str,
+    target: &str,
+    route: Option<&ReceivedRoute>,
+    message: &ReceivedText,
+) -> bool {
+    if message.message_type != 49 || message.metadata.is_none() {
+        return false;
+    }
+    // received_xml strips the group transport prefix only for an
+    // authenticated group route.
+    let payload = ReceivedTextPayload {
+        schema_version: 3,
+        account_id: String::new(),
+        id: String::new(),
+        sender_id: sender_id.to_owned(),
+        target_id: target.to_owned(),
+        route: route.cloned(),
+        observed_at: String::new(),
+        message: message.clone(),
+        group_author_id: None,
+        group_at_user_list: None,
+    };
+    let Some(xml) = werc_domain::message_card::received_xml(&payload) else {
+        return false;
+    };
+    if werc_domain::message_card::app_subtype(49, xml) != Ok(Some(6)) {
+        return false;
+    }
+    let mut probe = message.clone();
+    probe.metadata = Some(xml.to_owned());
+    werc_domain::received_media::file_descriptor(&probe).is_err()
+}
+
 impl Application {
     pub fn receive_health_local(&self, account: &str) -> AppResult<Option<ReceiveHealth>> {
         if self.repository.current_connection()?.account_id.as_deref() != Some(account) {
@@ -112,6 +151,12 @@ impl Application {
             }
             next.sequence = message.sequence;
             next.last_id = Some(id.clone());
+            if incomplete_file_observation(&context.sender_id, target, batch.route.as_ref(), message)
+            {
+                // Consume and ACK the intermediate stage without storing it;
+                // the complete file observation follows with its own ID.
+                None
+            } else {
             let payload = ReceivedTextPayload {
                 schema_version: if batch.route.is_some() {
                     3
@@ -180,6 +225,7 @@ impl Application {
                 )?
             };
             Some(self.encrypt_received_text(account, &payload, content_digest)?)
+            }
         } else {
             None
         };
@@ -227,7 +273,8 @@ impl Application {
         }
         let stored = self.repository.commit_receive(&ReceiveCommit {
             voice: voice.as_ref(),
-            resolve_author: batch.message.as_ref().is_some_and(|message| {
+            resolve_author: protected.is_some()
+                && batch.message.as_ref().is_some_and(|message| {
                 crate::receive_author::group_author_candidate(
                     &context.sender_id,
                     batch.route.as_ref(),
@@ -457,5 +504,45 @@ impl Application {
             return Err(corrupt());
         }
         Ok(payload)
+    }
+}
+
+#[cfg(test)]
+mod incomplete_file_tests {
+    use super::incomplete_file_observation;
+    use werc_domain::receive::{ReceivedRoute, ReceivedText};
+
+    fn message(xml: &str) -> ReceivedText {
+        ReceivedText {
+            sequence: 1,
+            native_message_id: "0".into(),
+            message_type: 49,
+            text: String::new(),
+            metadata: Some(xml.into()),
+        }
+    }
+    const COMPLETE: &str = "<msg><appmsg><title>a.html</title><type>6</type><appattach><totallen>10</totallen><cdnattachurl>aabbccdd</cdnattachurl><aeskey>0123456789abcdef0123456789abcdef</aeskey></appattach></appmsg></msg>";
+    const INCOMPLETE: &str = "<msg><appmsg><title>a.html</title><type>6</type><appattach><totallen>10</totallen></appattach></appmsg></msg>";
+    const LINK: &str = "<msg><appmsg><title>t</title><type>5</type><url>https://example.com</url></appmsg></msg>";
+
+    #[test]
+    fn incomplete_file_stage_is_suppressed() {
+        assert!(incomplete_file_observation("wxid_me", "filehelper", None, &message(INCOMPLETE)));
+        // Group framing prefix is stripped before probing.
+        let route = ReceivedRoute {
+            sender: "wxid_me".into(),
+            receiver: "123@chatroom".into(),
+            conversation: "123@chatroom".into(),
+        };
+        let framed = message(&format!("wxid_member:\n{INCOMPLETE}"));
+        assert!(incomplete_file_observation("wxid_me", "123@chatroom", Some(&route), &framed));
+    }
+    #[test]
+    fn complete_file_is_kept() {
+        assert!(!incomplete_file_observation("wxid_me", "filehelper", None, &message(COMPLETE)));
+    }
+    #[test]
+    fn link_subtype_is_unaffected() {
+        assert!(!incomplete_file_observation("wxid_me", "filehelper", None, &message(LINK)));
     }
 }

@@ -293,7 +293,7 @@ impl Repository for SqliteRepository {
         file: &werc_domain::file::ProtectedFile,
         binding: &werc_domain::received_media::ReceivedImageBinding<'_>,
     ) -> AppResult<()> {
-        self.save_file_store_kind(file, Some(binding), true)
+        self.save_file_store_kind(file, Some(binding), 1)
     }
 
     fn received_voice_link(
@@ -317,6 +317,13 @@ impl Repository for SqliteRepository {
     ) -> AppResult<()> {
         self.save_file_store_inner(file, Some(binding))
     }
+    fn save_received_voice_file(
+        &self,
+        file: &werc_domain::file::ProtectedFile,
+        binding: &werc_domain::received_media::ReceivedImageBinding<'_>,
+    ) -> AppResult<()> {
+        self.save_file_store_kind(file, Some(binding), 2)
+    }
     fn save_image(&self, asset: &werc_domain::image::ProtectedImage) -> AppResult<()> {
         self.save_image_store(asset)
     }
@@ -338,7 +345,7 @@ impl Repository for SqliteRepository {
         self.save_file_checked_store(
             asset,
             Some(binding),
-            true,
+            1,
             Some((binding.connection_revision, key_revision)),
         )
     }
@@ -348,7 +355,7 @@ impl Repository for SqliteRepository {
         revision: i64,
         key_revision: i64,
     ) -> AppResult<()> {
-        self.save_file_checked_store(asset, None, false, Some((revision, key_revision)))
+        self.save_file_checked_store(asset, None, 0, Some((revision, key_revision)))
     }
     fn save_file(&self, asset: &werc_domain::file::ProtectedFile) -> AppResult<()> {
         self.save_file_store(asset)

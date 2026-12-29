@@ -144,7 +144,11 @@ impl Application {
             .repository
             .received_voice_link(account, &row.payload.id)?
         else {
-            return Ok(None);
+            // Inline bytes were not captured at receive time (common for
+            // self-sent voice). Best-effort backfill from WeChat's local
+            // media library, which only has the file once WeChat itself
+            // downloaded it (e.g. after playing it in WeChat).
+            return Ok(self.backfill_received_voice(account, &row.payload));
         };
         let asset = self.repository.file(account, &link.asset_id)?.asset;
         if asset.account_id != account
@@ -162,6 +166,94 @@ impl Application {
             ));
         }
         Ok(Some(asset))
+    }
+    /// Try to recover a received voice from WeChat's local media library by
+    /// server ID (the native message ID) and store it as the observation's
+    /// encrypted asset. Any failure (no enrolled source, not cached yet,
+    /// identity change) returns None so the caller keeps the unsaved state
+    /// and a later retry can succeed.
+    fn backfill_received_voice(
+        &self,
+        account: &str,
+        payload: &werc_domain::receive::ReceivedTextPayload,
+    ) -> Option<FileAsset> {
+        let _guard = self.received_media_guard.try_lock().ok()?;
+        let server_id = payload
+            .message
+            .native_message_id
+            .parse::<u64>()
+            .ok()
+            .filter(|id| *id != 0)? as i64;
+        if server_id <= 0 {
+            return None;
+        }
+        let timestamp = chrono::DateTime::parse_from_rfc3339(&payload.observed_at)
+            .ok()?
+            .timestamp();
+        let username = payload
+            .route
+            .as_ref()
+            .map(|r| r.conversation.clone())
+            .or_else(|| (payload.target_id != "filehelper").then(|| payload.target_id.clone()));
+        let anchor = werc_domain::live::LiveVoiceAnchor {
+            username,
+            server_id: server_id.to_string(),
+            timestamp,
+        };
+        anchor.server_key()?;
+        let (context, revision) = self.checked_send_context(account, "filehelper").ok()?;
+        if payload.sender_id != context.sender_id {
+            return None;
+        }
+        let lease = self.browse_lease("received-voice-backfill").ok()?;
+        let sources = self
+            .enrolled_message_sources(account, &context.sender_id)
+            .ok()?;
+        for source in sources {
+            let Ok((_, _, fingerprint)) = self.live_read_binding(account, &source.database)
+            else {
+                continue;
+            };
+            let Ok(Some(silk)) = self.provider.read_live_voice(
+                account,
+                &source.database,
+                &fingerprint,
+                &anchor,
+                &lease.cancel,
+            ) else {
+                continue;
+            };
+            if silk.is_empty()
+                || silk.len() > 262144
+                || werc_domain::voice::silk_duration(&silk).is_err()
+                || self.checked_send_context(account, "filehelper").ok()?
+                    != (context.clone(), revision)
+            {
+                return None;
+            }
+            let protected = self
+                .encrypt_file_local(account, "received-voice.silk", silk.to_vec())
+                .ok()?;
+            let proof = self
+                .send_digest(
+                    account,
+                    "received-voice-link",
+                    &(&payload.id, &protected.asset.id, &protected.asset.sha256),
+                )
+                .ok()?;
+            self.repository
+                .save_received_voice_file(
+                    &protected,
+                    &werc_domain::received_media::ReceivedImageBinding {
+                        observation_id: &payload.id,
+                        connection_revision: revision,
+                        proof: &proof,
+                    },
+                )
+                .ok()?;
+            return Some(protected.asset);
+        }
+        None
     }
     pub fn received_voice_silk_local(
         &self,

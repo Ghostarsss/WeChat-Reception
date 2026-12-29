@@ -158,6 +158,16 @@ pub trait Repository: Send + Sync {
         file: &werc_domain::file::ProtectedFile,
         binding: &werc_domain::received_media::ReceivedImageBinding<'_>,
     ) -> AppResult<()>;
+    fn save_received_voice_file(
+        &self,
+        _file: &werc_domain::file::ProtectedFile,
+        _binding: &werc_domain::received_media::ReceivedImageBinding<'_>,
+    ) -> AppResult<()> {
+        Err(AppError::new(
+            "RECEIVED_MEDIA_UNAVAILABLE",
+            "未装配接收语音保存",
+        ))
+    }
     fn save_image(&self, asset: &werc_domain::image::ProtectedImage) -> AppResult<()>;
     fn images(&self, account: &str) -> AppResult<Vec<werc_domain::image::ImageAsset>>;
     fn image(&self, account: &str, id: &str) -> AppResult<werc_domain::image::ProtectedImage>;

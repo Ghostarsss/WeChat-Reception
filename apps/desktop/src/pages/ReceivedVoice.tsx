@@ -6,6 +6,13 @@ export function ReceivedVoice({accountId,position}:{accountId:string;position:nu
   const [saved,setSaved]=useState(false),[loaded,setLoaded]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[url,setUrl]=useState('');
   const generation=useRef(0),objectUrl=useRef(''),audio=useRef<HTMLAudioElement>(null);
   useEffect(()=>{const token=++generation.current;setSaved(false);setLoaded(false);setBusy(false);setError('');setUrl('');void command<FileAsset|null>('native_received_voice_asset',{accountId,position}).then(a=>{if(token===generation.current){setSaved(Boolean(a));setLoaded(true);}},e=>{if(token===generation.current){setError(e instanceof Error?e.message:String(e));setLoaded(true);}});return()=>{generation.current++;if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);objectUrl.current='';};},[accountId,position]);
+  async function retry() {
+    const token=++generation.current;
+    setBusy(true);setError('');
+    try{const a=await command<FileAsset|null>('native_received_voice_asset',{accountId,position});if(token===generation.current){setSaved(Boolean(a));setLoaded(true);}}
+    catch(e){if(token===generation.current)setError(e instanceof Error?e.message:String(e));}
+    finally{if(token===generation.current)setBusy(false);}
+  }
   async function prepare() {
     const token=generation.current;
     setBusy(true);setError('');
@@ -24,7 +31,7 @@ export function ReceivedVoice({accountId,position}:{accountId:string;position:nu
   function close(){audio.current?.pause();if(objectUrl.current)URL.revokeObjectURL(objectUrl.current);objectUrl.current='';setUrl('');}
   return <div className="received-voice">
     {url?<><audio ref={audio} controls preload="metadata" src={url} aria-label="收到的语音" style={{display:'block',maxWidth:'100%'}}/><button className="button" onClick={close}>收起语音</button></>:<button className="button" disabled={!saved||busy} onClick={()=>void prepare()}>{busy?'正在读取语音…':'准备预听'}</button>}
-    {loaded&&!saved&&<span className="field">未保存音频内容或缓存已过期</span>}
+    {loaded&&!saved&&<><span className="field">尚未保存音频：在微信里播放这条语音后点重试</span><button className="button" disabled={busy} onClick={()=>void retry()}>重试读取</button></>}
     {saved&&<span className="field">本机加密缓存 / 24小时 · 点击播放器播放</span>}
     {saved&&<Transcription accountId={accountId} source={{kind:'received',position}} disabled={busy}/>}
     {error&&<p className="error-notice" role="alert">{error}</p>}
