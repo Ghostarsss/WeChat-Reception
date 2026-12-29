@@ -2503,6 +2503,49 @@
         "summary": "取消当前令牌会话读取"
       }
     },
+    "/api/v1/live/prepare": {
+      "post": {
+        "operationId": "livePrepare",
+        "description": "需要moments:read或sessions:read任一与账号范围，输出前重新鉴权。自动发现当前登录账号消息来源并打开实时读取窗口（single=true或仅一个分片时为单源，否则多源合并），只返回view_id、剩余有效秒数与mode，不返回消息行。窗口约两分钟过期，供/moments/live、/sessions/live等要求view_id的接口使用，各接口仍按自身scope鉴权。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LivePrepareInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "已打开的实时窗口",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LivePreparedView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "未授权或输出前已撤权"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "description": "来源或登录状态变化，需重试"
+          },
+          "429": {
+            "description": "已有来源读取运行"
+          },
+          "500": {
+            "description": "来源结构、只读条件或资源上限未通过"
+          }
+        }
+      }
+    },
     "/api/v1/moments/live": {
       "post": {
         "operationId": "liveMomentCache",
@@ -8252,6 +8295,52 @@
             "description": "Open the authenticated search hit with its exact source, local ID, timestamp and server ID. Never accepts a caller-supplied raw anchor."
           }
         ]
+      },
+      "LivePrepareInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "account_id"
+        ],
+        "properties": {
+          "account_id": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 16,
+            "maxLength": 80,
+            "pattern": "^[A-Za-z0-9-]+$"
+          },
+          "single": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
+      "LivePreparedView": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view_id",
+          "expires_in_seconds",
+          "mode"
+        ],
+        "properties": {
+          "view_id": {
+            "type": "string"
+          },
+          "expires_in_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "mode": {
+            "type": "string"
+          }
+        }
       },
       "LiveMomentInput": {
         "type": "object",

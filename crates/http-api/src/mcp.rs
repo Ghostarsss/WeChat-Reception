@@ -622,6 +622,7 @@ async fn api_call(
             | "/favorites/live"
             | "/favorites/live/media"
             | "/favorites/live/cancel"
+            | "/live/prepare"
             | "/moments/bundle"
             | "/moments/media"
             | "/moments/media/content"

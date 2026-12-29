@@ -15,6 +15,7 @@ mod images;
 mod library;
 mod live_calendar;
 mod live_export;
+mod live_prepare;
 mod live_search;
 mod mcp;
 mod message_preservation;
@@ -336,6 +337,7 @@ fn api_routes(state: ApiState) -> Router<ApiState> {
         .route("/favorites/live/media", post(favorites::content))
         .route("/favorites/live/copy", post(favorites::copy))
         .route("/favorites/live/cancel", post(favorites::cancel))
+        .route("/live/prepare", post(live_prepare::prepare))
         .route("/moments/preserved", post(moments::preserved))
         .route("/moments/preserved/export", post(moments::preserved_export))
         .route("/moments/bundle", post(moments::bundle))
