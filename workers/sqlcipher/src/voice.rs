@@ -92,7 +92,15 @@ fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, &'s
         };
         &normalized
     } else {
-        return Err("LIVE_VOICE_INVALID_HEADER");
+        // Diagnostic classification by first byte only (no content
+        // leaves the worker): tells apart zeroed/encrypted/foreign
+        // headers on new WeChat builds without guessing a decode.
+        return Err(match bytes.first() {
+            Some(0x00) => "LIVE_VOICE_INVALID_HEADER_00",
+            Some(0x01) => "LIVE_VOICE_INVALID_HEADER_01",
+            Some(0x03) => "LIVE_VOICE_INVALID_HEADER_03",
+            _ => "LIVE_VOICE_INVALID_HEADER_OTHER",
+        });
     };
     if rows.next().map_err(|_| "LIVE_VOICE_READ_FAILED")?.is_some() {
         return Err("LIVE_VOICE_AMBIGUOUS");
@@ -211,28 +219,6 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_voice_header_reports_first_byte_class() {
-        let anchor = LiveVoiceAnchor {
-            username: None,
-            server_id: "42".into(),
-            timestamp: 1700000000,
-            timestamp_tolerance: 0,
-        };
-        for (first, expected) in [
-            (0x00, "LIVE_VOICE_INVALID_HEADER_00"),
-            (0x01, "LIVE_VOICE_INVALID_HEADER_01"),
-            (0x03, "LIVE_VOICE_INVALID_HEADER_03"),
-            (0x7f, "LIVE_VOICE_INVALID_HEADER_OTHER"),
-        ] {
-            let c = fixture();
-            let mut data = vec![first];
-            data.extend_from_slice(b"not-a-silk-header");
-            insert(&c, 1, anchor.timestamp, 42, &data);
-            assert_eq!(query(&c, &anchor).unwrap_err(), expected);
-        }
-    }
-
-    #[test]
     fn voice_without_framing_byte_is_normalized() {
         let c = fixture();
         let anchor = LiveVoiceAnchor {
@@ -246,6 +232,25 @@ mod tests {
             query(&c, &anchor).unwrap(),
             Some(hex::encode(b"\x02#!SILK_V3\x01\x00\x01"))
         );
+    }
+    #[test]
+    fn invalid_header_classified_by_first_byte() {
+        let anchor = LiveVoiceAnchor {
+            username: None,
+            server_id: "42".into(),
+            timestamp: 1700000000,
+            timestamp_tolerance: 0,
+        };
+        for (bytes, code) in [
+            (b"\x00abc".as_slice(), "LIVE_VOICE_INVALID_HEADER_00"),
+            (b"\x01abc".as_slice(), "LIVE_VOICE_INVALID_HEADER_01"),
+            (b"\x03abc".as_slice(), "LIVE_VOICE_INVALID_HEADER_03"),
+            (b"\x09abc".as_slice(), "LIVE_VOICE_INVALID_HEADER_OTHER"),
+        ] {
+            let c = fixture();
+            insert(&c, 1, anchor.timestamp, 42, bytes);
+            assert_eq!(query(&c, &anchor).unwrap_err(), code);
+        }
     }
     fn tolerant_anchor(tolerance: i64) -> LiveVoiceAnchor {
         LiveVoiceAnchor {
