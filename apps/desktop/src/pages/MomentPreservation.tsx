@@ -9,7 +9,7 @@ import type {MomentQuery} from './MomentTools';
 interface Status {enabled:boolean;saved:number;scanning:boolean;last_completed:number|null;error:string|null;media_saved?:number;media_pending?:number;media_failed?:number;media_errors?:string[]}
 interface Item {first_observed:number;last_changed:number;moment:{anchor:{id:string;row_id:string;username:string};content_status:string;content:{timestamp:number;text:string;media_count:number;details?:MomentDetailsData}|null}}
 interface Page {data:Item[];next_cursor:number|null;scanned:number}
-const initialQuery:MomentQuery={text:'',author:null,from:null,until:null,content_type:null};
+const initialQuery:MomentQuery={text:'',author:null,from:null,until:null,content_type:null,id:null,author_enterprise_only:false};
 export function MomentPreservation({accountId}:{accountId:string}){
   const canPoll=useCanPoll();
   const [status,setStatus]=useState<Status|null>(null),[page,setPage]=useState<Page|null>(null),[query,setQuery]=useState(initialQuery),[format,setFormat]=useState('html');

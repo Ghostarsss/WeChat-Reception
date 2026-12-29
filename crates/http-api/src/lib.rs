@@ -342,6 +342,7 @@ fn api_routes(state: ApiState) -> Router<ApiState> {
         .route("/moments/media", post(moments::media))
         .route("/moments/media/content", post(moments::media_content))
         .route("/moments/live", post(moments::page))
+        .route("/moments/live/detail", post(moments::detail))
         .route("/moments/live/overview", post(moments::overview))
         .route("/moments/live/export", post(moments::export))
         .route("/moments/live/cancel", post(moments::cancel))

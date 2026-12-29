@@ -391,6 +391,26 @@ mod tests {
         a.id = "01".into();
         assert!(a.key().is_none());
     }
+
+    #[test]
+    fn query_id_and_enterprise_filters() {
+        let row = |id: &str, username: &str| LiveMoment {
+            anchor: LiveMomentAnchor {
+                id: id.into(),
+                row_id: "1".into(),
+                username: username.into(),
+            },
+            content: None,
+            content_status: "missing".into(),
+        };
+        let by_id = MomentQuery { id: Some("123".into()), ..Default::default() };
+        assert!(by_id.valid() && by_id.matches(&row("123", "owned")));
+        assert!(!by_id.matches(&row("124", "owned")));
+        assert!(!MomentQuery { id: Some("12a".into()), ..Default::default() }.valid());
+        let enterprise = MomentQuery { author_enterprise_only: true, ..Default::default() };
+        assert!(enterprise.matches(&row("1", "sample@openim")));
+        assert!(!enterprise.matches(&row("1", "owned")));
+    }
 }
 
 /// Filters apply to the entire local timeline cache, not only the displayed page.
@@ -403,6 +423,10 @@ pub struct MomentQuery {
     pub from: Option<i64>,
     pub until: Option<i64>,
     pub content_type: Option<u32>,
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub author_enterprise_only: bool,
 }
 impl MomentQuery {
     pub fn valid(&self) -> bool {
@@ -414,9 +438,19 @@ impl MomentQuery {
                 .is_none_or(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
             && self.from.is_none_or(|n| (0..253402300800).contains(&n))
             && self.until.is_none_or(|n| (1..=253402300800).contains(&n))
+            && self
+                .id
+                .as_ref()
+                .is_none_or(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_digit()))
             && !matches!((self.from,self.until),(Some(a),Some(b)) if a>=b)
     }
     pub fn matches(&self, row: &LiveMoment) -> bool {
+        if self.id.as_ref().is_some_and(|id| id != &row.anchor.id) {
+            return false;
+        }
+        if self.author_enterprise_only && !row.anchor.username.ends_with("@openim") {
+            return false;
+        }
         if self
             .author
             .as_ref()

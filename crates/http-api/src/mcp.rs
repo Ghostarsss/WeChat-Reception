@@ -628,6 +628,7 @@ async fn api_call(
             | "/moments/preserved"
             | "/moments/preserved/export"
             | "/moments/live"
+            | "/moments/live/detail"
             | "/moments/live/overview"
             | "/moments/live/export"
             | "/moments/live/cancel"

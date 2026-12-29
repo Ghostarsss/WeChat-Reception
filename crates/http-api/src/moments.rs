@@ -55,6 +55,50 @@ pub(super) async fn page(
     authorize(&app.authenticate(&secret)?, &account)?;
     Ok(Json(page))
 }
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct DetailInput {
+    account_id: String,
+    view_id: String,
+    sns_id: String,
+    request_id: String,
+}
+pub(super) async fn detail(
+    State(state): State<ApiState>,
+    axum::Extension(p): axum::Extension<Principal>,
+    headers: HeaderMap,
+    Json(input): Json<DetailInput>,
+) -> Result<Json<werc_domain::moments::LiveMoment>, ApiError> {
+    authorize(&p, &input.account_id)?;
+    let request = request_key(&p, &input.account_id, &input.request_id)?;
+    let secret = bearer(&headers)?.to_owned();
+    let app = state.application.clone();
+    let account = input.account_id.clone();
+    let query = werc_domain::moments::MomentQuery {
+        id: Some(input.sns_id.clone()),
+        ..Default::default()
+    };
+    if !query.valid() {
+        return Err(AppError::new("INVALID_ARGUMENT", "朋友圈动态标识格式无效").into());
+    }
+    let page = local_work(state.application, move |app| {
+        app.query_live_moments_local(
+            &input.account_id,
+            &input.view_id,
+            Some(query),
+            None,
+            &request,
+        )
+    })
+    .await?;
+    authorize(&app.authenticate(&secret)?, &account)?;
+    page.rows
+        .into_iter()
+        .next()
+        .map(Json)
+        .ok_or_else(|| AppError::new("NOT_FOUND", "本地朋友圈缓存中没有这条动态").into())
+}
 pub(super) async fn cancel(
     State(state): State<ApiState>,
     axum::Extension(p): axum::Extension<Principal>,

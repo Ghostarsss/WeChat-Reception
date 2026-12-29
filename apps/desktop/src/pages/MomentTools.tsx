@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {command} from '../lib/desktop';
 import {HelpTip} from '../components/HelpTip';
 import {calendarMonth,currentMonth,type CalendarDay} from '../lib/conversation-calendar';
-export interface MomentQuery {text:string;author:string|null;from:number|null;until:number|null;content_type:number|null}
+export interface MomentQuery {text:string;author:string|null;from:number|null;until:number|null;content_type:number|null;id:string|null;author_enterprise_only:boolean}
 interface Overview {days:CalendarDay[];counts:number[];authors:Record<string,number>;scanned:number;unreadable:number}
 export function MomentTools({accountId,viewId,query,disabled,onSelect,onBusy}:{accountId:string;viewId:string;query:MomentQuery;disabled:boolean;onSelect:(query:MomentQuery)=>void;onBusy:(value:boolean)=>void}){
   const [month,setMonth]=useState(currentMonth),[overview,setOverview]=useState<Overview|null>(null),[format,setFormat]=useState('html'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(''),[saved,setSaved]=useState('');
