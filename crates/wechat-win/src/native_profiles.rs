@@ -218,12 +218,12 @@ pub fn version_status(version: &str, architecture: &str) -> (&'static str, Strin
         );
     }
     if architecture == "x86_64" && PROFILES.iter().any(|p| p.version == version) {
-        // A known version with a pending adapter must remain blocked. A
-        // successful address scan cannot validate its unknown data layout.
+        // Known-but-pending versions also enter the runtime scan path. The
+        // scan is best-effort and still cannot prove structure compatibility.
         return (
             "native_check_required",
             format!(
-                "已识别微信 {version}，但该构建的原生适配尚未完成验证；不会用特征扫描绕过结构验证。请保持连接关闭，等待对应适配档案。"
+                "已识别微信 {version}，精确档案尚未启用；连接时将自动尝试运行时特征扫描。扫描通过后使用受限兼容布局，仍需验证消息、附件等功能；扫描失败则拒绝连接。"
             ),
         );
     }
@@ -281,11 +281,14 @@ pub static SCANNED_PROFILE: NativeProfile = NativeProfile {
     enabled: true,
 };
 
-/// Only an unrecognized exact build may enter signature-scan fallback.
-/// A known-but-pending build is deliberately fail-closed: matching function
-/// signatures does not prove that its object layouts and field offsets match.
+/// Any x86_64 build without an enabled exact profile may attempt the same
+/// all-or-nothing runtime scan. This includes known-but-pending versions:
+/// version labels must not prevent the automatic compatibility path from
+/// trying. The scan still cannot prove object layouts, so the scanned profile
+/// keeps settings disabled and must be treated as a best-effort adapter.
 fn may_use_signature_scan(error_code: &str, architecture: &str) -> bool {
-    architecture == "x86_64" && error_code == "NATIVE_BUILD_UNSUPPORTED"
+    architecture == "x86_64"
+        && matches!(error_code, "NATIVE_BUILD_UNSUPPORTED" | "NATIVE_ADAPTER_PENDING")
 }
 
 #[cfg(windows)]
@@ -366,8 +369,8 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
     let digest = hex::encode(hash.finalize());
     let profile = match select(&version, architecture, &digest) {
         Ok(profile) => profile,
-        // Only an unknown exact build may attempt the all-or-nothing scan.
-        // A known-but-pending build must not bypass its explicit safety gate.
+        // Unknown and known-but-pending builds both attempt the all-or-nothing scan.
+        // Exact enabled profiles still take precedence in select().
         Err(e) if may_use_signature_scan(e.code.as_str(), architecture) => {
             &SCANNED_PROFILE
         }
@@ -479,12 +482,12 @@ mod tests {
                     .code,
                 "NATIVE_ADAPTER_PENDING"
             );
-            // Pending exact builds remain blocked and cannot use scan fallback.
+            // Pending exact builds keep their status but are eligible for best-effort scan.
             assert_eq!(
                 version_status(profile.version, "x86_64").0,
                 "native_check_required"
             );
-            assert!(!may_use_signature_scan("NATIVE_ADAPTER_PENDING", "x86_64"));
+            assert!(may_use_signature_scan("NATIVE_ADAPTER_PENDING", "x86_64"));
         }
     }
     #[test]
@@ -513,7 +516,7 @@ mod tests {
         assert!(SCANNED_PROFILE.supports(NativeFeature::Messaging));
         assert!(!SCANNED_PROFILE.supports(NativeFeature::ArticleHistory));
         assert!(may_use_signature_scan("NATIVE_BUILD_UNSUPPORTED", "x86_64"));
-        assert!(!may_use_signature_scan("NATIVE_ADAPTER_PENDING", "x86_64"));
+        assert!(may_use_signature_scan("NATIVE_ADAPTER_PENDING", "x86_64"));
         assert!(!may_use_signature_scan("NATIVE_BUILD_UNSUPPORTED", "x86"));
     }
 }
