@@ -65,32 +65,57 @@ pub fn media_descriptor(
     } else {
         media
     };
+    let media_is_video = media.value("type")? == "6";
     let video = selection.variant != MomentMediaVariant::Thumbnail
-        && (selection.variant == MomentMediaVariant::LiveVideo || media.value("type")? == "6");
-    let node = media
-        .child(if selection.variant == MomentMediaVariant::Thumbnail {
-            "thumb"
-        } else {
-            "url"
-        })?
-        .ok_or("MOMENT_MEDIA_MISSING")?;
+        && (selection.variant == MomentMediaVariant::LiveVideo || media_is_video);
+    let url_node = media.child("url")?;
+    let node = if selection.variant == MomentMediaVariant::Thumbnail {
+        match media.child("thumb")? {
+            Some(thumb) if !thumb.text.is_empty() => thumb,
+            // Some image rows carry no thumb node; the url path still
+            // names a reduced size (…/150, …/480) unless the original
+            // variant rewrites it, so it serves as the thumbnail. A
+            // video url is the MP4 itself, never a cover image.
+            _ if !media_is_video => url_node.ok_or("MOMENT_MEDIA_MISSING")?,
+            _ => return Err("MOMENT_MEDIA_MISSING"),
+        }
+    } else {
+        url_node.ok_or("MOMENT_MEDIA_MISSING")?
+    };
     if node.text.is_empty() || node.text.len() > 8192 {
         return Err("MOMENT_MEDIA_MISSING");
     }
+    // The thumb node often carries no key/token of its own; the CDN
+    // credentials live on the sibling url node (that is why original
+    // loads while thumbnail was rejected or undecryptable). Inherit
+    // them for the thumbnail. A plain payload ignores the seed, and
+    // md5 is not inherited: it describes the url payload, not thumb.
+    let url_key = url_node.and_then(|n| n.attributes.get("key"));
     let raw_seed = if video {
         media
             .child("enc")?
             .and_then(|n| n.attributes.get("key"))
             .or_else(|| node.attributes.get("key"))
     } else {
-        node.attributes.get("key")
+        node.attributes.get("key").or(url_key).or_else(|| {
+            media
+                .child("enc")
+                .ok()
+                .flatten()
+                .and_then(|n| n.attributes.get("key"))
+        })
     };
     let seed = raw_seed
         .filter(|v| !v.is_empty())
         .map(|v| v.parse::<u64>().map_err(|_| INVALID))
         .transpose()?
         .filter(|v| *v != 0);
-    let token = node.attributes.get("token").cloned().unwrap_or_default();
+    let token = node
+        .attributes
+        .get("token")
+        .or_else(|| url_node.and_then(|n| n.attributes.get("token")))
+        .cloned()
+        .unwrap_or_default();
     if token.len() > 4096 {
         return Err(INVALID);
     }
@@ -163,5 +188,38 @@ mod tests {
         selection.anchor.username = "owned".into();
         selection.slot = 1;
         assert!(media_descriptor(xml, &selection).is_err());
+    }
+    #[test]
+    fn thumbnail_inherits_url_credentials_and_falls_back_without_thumb() {
+        // Real rows put key/token on url; thumb is often bare. Without
+        // inheriting them the thumbnail download is rejected while the
+        // original loads.
+        let xml = r#"<SnsDataItem><TimelineObject><id>19</id><username>owned</username><createTime>1700000000</createTime><contentDesc>x</contentDesc><ContentObject><contentStyle>1</contentStyle><mediaList><media><type>2</type><url key="77" token="owned%2Ftoken" md5="11111111111111111111111111111111">https://mmsns.qpic.cn/owned/150</url><thumb>https://mmsns.qpic.cn/owned-thumb/150</thumb></media><media><type>2</type><url key="88" token="owned%2Ftoken">https://mmsns.qpic.cn/owned2/150</url></media><media><type>6</type><url token="owned%2Ftoken">https://owned.video.qq.com/clip</url><enc key="99"/></media></mediaList></ContentObject></TimelineObject></SnsDataItem>"#;
+        let mut selection = MomentMediaSelection {
+            anchor: LiveMomentAnchor {
+                id: "19".into(),
+                row_id: "1".into(),
+                username: "owned".into(),
+            },
+            slot: 0,
+            variant: MomentMediaVariant::Thumbnail,
+        };
+        let d = media_descriptor(xml, &selection).unwrap();
+        assert_eq!(d.url, "https://mmsns.qpic.cn/owned-thumb/150");
+        assert_eq!(d.seed, Some(77));
+        assert_eq!(d.token, "owned%2Ftoken");
+        assert_eq!(d.md5, None);
+        assert!(!d.video);
+        // No thumb node on an image: the reduced-size url is the thumbnail.
+        selection.slot = 1;
+        let d = media_descriptor(xml, &selection).unwrap();
+        assert_eq!(d.url, "https://mmsns.qpic.cn/owned2/150");
+        assert_eq!(d.seed, Some(88));
+        // No thumb node on a video: the url is the MP4, not a cover.
+        selection.slot = 2;
+        assert_eq!(
+            media_descriptor(xml, &selection).err(),
+            Some("MOMENT_MEDIA_MISSING")
+        );
     }
 }

@@ -135,10 +135,21 @@ impl Application {
         selection: &MomentMediaSelection,
         request: &str,
     ) -> AppResult<MomentMediaManifest> {
+        // Cache first: repeat views and video range requests must not queue
+        // behind an unrelated in-flight load.
+        if let Some(saved) = self.cached_moment_media_local(account, selection)? {
+            return Ok(saved);
+        }
+        // Queue instead of failing BUSY: a moments list requests many
+        // thumbnails concurrently, and the previous nonblocking try_lock
+        // let only the first load through while the rest errored, so list
+        // thumbnails failed even though a single detail load worked.
+        // The browse lease (concurrency cap 2) is taken only after the
+        // gate, so queued loads do not consume lease slots.
         let _guard = self
             .history_guard
-            .try_lock()
-            .map_err(|_| AppError::new("BUSY", "已有来源读取正在执行"))?;
+            .exclusive_wait(std::time::Duration::from_secs(40), || Ok(()))?;
+        // Another queued request may have stored this exact selection.
         if let Some(saved) = self.cached_moment_media_local(account, selection)? {
             return Ok(saved);
         }

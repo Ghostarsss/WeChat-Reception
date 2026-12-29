@@ -45,6 +45,17 @@ impl SourceGate {
         self.wait_for(Duration::from_secs(30), false, check)
     }
 
+    /// Exclusive permit with a caller-chosen queue timeout. Media loads
+    /// queue here instead of failing BUSY when a list view requests many
+    /// thumbnails at once; each load is short, so waiting serializes them.
+    pub(crate) fn exclusive_wait(
+        &self,
+        timeout: Duration,
+        check: impl Fn() -> AppResult<()>,
+    ) -> AppResult<SourcePermit<'_>> {
+        self.wait_for(timeout, false, check)
+    }
+
     #[cfg(test)]
     fn wait(
         &self,
