@@ -3,6 +3,7 @@
 #include "bridge.cpp"
 #include <cstdlib>
 #include <string>
+#include <vector>
 #include "fixture-image.h"
 #include "compatibility.h"
 static unsigned checks=0;
@@ -30,12 +31,69 @@ static void check_profile42111() {
     check(core_rva(0x2ffb740)==0x3008690,"profile42111 moments delete entry");
     core_profile_id=saved;
 }
+
+static void check_signature_scan() {
+    // Synthetic image: every signature planted once in .text, data targets
+    // in a fake .rdata. Ambiguity or a missing signature must reject.
+    const uint32_t text_va = 0x1000, data_va = 0x200000;
+    std::vector<unsigned char> text(core_signature_count * 512 + 8192, 0xcc);
+    std::vector<unsigned char> data(0x10000, 0);
+    std::vector<uint32_t> expect(core_signature_count);
+    for (size_t i = 0; i < core_signature_count; ++i) {
+        const auto& sig = core_signatures[i];
+        unsigned char* at = text.data() + i * 512;
+        for (size_t k = 0; k < sig.length; ++k)
+            at[k] = sig.mask[k] ? sig.bytes[k] : 0x90;
+        const uint32_t site = text_va + static_cast<uint32_t>(i * 512) + sig.pre;
+        if (sig.kind == 0) {
+            expect[i] = site;
+        } else {
+            expect[i] = data_va + static_cast<uint32_t>(i * 16);
+            const int32_t disp = static_cast<int32_t>(expect[i]) -
+                                 static_cast<int32_t>(site + 5);
+            std::memcpy(at + sig.pre + 1, &disp, 4);
+        }
+    }
+    // Call-site votes for the low-information getter signature.
+    size_t low = 0;
+    for (size_t i = 0; i < core_signature_count; ++i) {
+        uint32_t masked = 0;
+        for (size_t k = 0; k < core_signatures[i].length; ++k)
+            masked += core_signatures[i].mask[k];
+        if (masked < 32) low = i;
+    }
+    unsigned char* calls = text.data() + core_signature_count * 512;
+    for (int c = 0; c < 8; ++c) {
+        calls[c * 5] = 0xe8;
+        const int32_t disp = static_cast<int32_t>(expect[low]) -
+            static_cast<int32_t>(text_va + core_signature_count * 512 + c * 5 + 5);
+        std::memcpy(calls + c * 5 + 1, &disp, 4);
+    }
+    CoreScanSection sections[] = {
+        {text_va, static_cast<uint32_t>(text.size()), text.data(), true},
+        {data_va, static_cast<uint32_t>(data.size()), data.data(), false},
+    };
+    uint32_t out[core_signature_count]{};
+    check(core_scan_signatures(sections, 2, out), "signature scan synthetic image");
+    for (size_t i = 0; i < core_signature_count; ++i)
+        check(out[i] == expect[i], "signature scan synthetic rva");
+    // Duplicate one signature: ambiguous, must reject.
+    std::memcpy(text.data() + core_signature_count * 512 + 4096,
+                text.data(), core_signatures[0].length);
+    check(!core_scan_signatures(sections, 2, out), "signature scan ambiguity rejected");
+    // Erase it again and corrupt the original: missing, must reject.
+    std::memset(text.data() + core_signature_count * 512 + 4096, 0xcc,
+                core_signatures[0].length);
+    text[0] ^= 0xff;
+    check(!core_scan_signatures(sections, 2, out), "signature scan miss rejected");
+}
 int main(int argc,char**) {
     if(argc>1) return 0; // Owned short-lived controller for orphan recovery tests.
     check_articles();
     check_profile52();
     check_profile53();
     check_profile42111();
+    check_signature_scan();
     for(const auto& build:core_builds){
         check(core_select_build(build.bytes,build.sha256,build.timestamp,build.image_size),"settings build exact selection");
         check(core_settings_mask==build.settings_mask,"settings feature selected independently");

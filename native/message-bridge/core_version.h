@@ -1,4 +1,5 @@
 #pragma once
+#include "signature_scan.h"
 // Canonical RVAs name the verified 4.1.15.13 targets. Select only a complete,
 // hash-verified build, then resolve every call, vtable check and hook cleanup.
 struct CoreBuild {
@@ -39,8 +40,20 @@ static constexpr CoreBuild core_builds[] = {
     {3, 205929008ull, 0x6ae0a8d1, 0xc4dc000, {0x74,0x5c,0xdf,0x29,0x55,0xfa,0x51,0x28,0xcd,0xb0,0x0c,0x05,0x6c,0x97,0x57,0x11,0x56,0xa5,0xf1,0x07,0x40,0x6a,0x9b,0xb1,0x5a,0xc0,0x75,0x4f,0x32,0x46,0xb2,0x01}}
 };
 static volatile LONG core_profile_id = 0;
+// Signature-scan fallback state: set only when no exact profile matched and
+// all 98 signatures resolved uniquely. Layout/offsets then follow profile
+// 16 unverified; settings stay disabled. See docs/signature-scan.md.
 // Feature validation is independent of the general messaging layout.
 static volatile LONG core_settings_mask = 0;
+static volatile LONG core_scanned = 0;
+static uint32_t core_scanned_rvas[core_signature_count] = {};
+static bool core_select_scanned(const uint32_t* rvas) {
+    for (size_t i = 0; i < core_signature_count; ++i) core_scanned_rvas[i] = rvas[i];
+    InterlockedExchange(&core_settings_mask, 0);
+    InterlockedExchange(&core_profile_id, 16);
+    InterlockedExchange(&core_scanned, 1);
+    return true;
+}
 static bool core_size_supported(uint64_t bytes) {
     for (const auto& build: core_builds) if (build.bytes == bytes) return true;
     return false;
@@ -50,6 +63,7 @@ static bool core_select_build(uint64_t bytes, const unsigned char* digest,
     for (const auto& build: core_builds) {
         if (build.bytes == bytes && build.timestamp == timestamp && build.image_size == image_size &&
                 std::equal(build.sha256, build.sha256+32, digest)) {
+            InterlockedExchange(&core_scanned, 0);
             InterlockedExchange(&core_profile_id, build.id);
             InterlockedExchange(&core_settings_mask,
                 build.settings_mask);
@@ -59,6 +73,11 @@ static bool core_select_build(uint64_t bytes, const unsigned char* digest,
     return false;
 }
 static uintptr_t core_rva(uintptr_t legacy) {
+    if (InterlockedCompareExchange(&core_scanned, 0, 0)) {
+        for (size_t i = 0; i < core_signature_count; ++i)
+            if (core_signatures[i].legacy == legacy) return core_scanned_rvas[i];
+        return 0;
+    }
     const LONG profile = InterlockedCompareExchange(&core_profile_id, 0, 0);
     if (profile == 13) { switch (legacy) {
         case 0x7a60:return 0x7a60;
@@ -962,7 +981,8 @@ static uintptr_t core_moments_address(uintptr_t base, uintptr_t rva) {
 // article navigation is enabled for profile 5.
 static bool core_operation_supported(uint32_t operation){
     const LONG profile=InterlockedCompareExchange(&core_profile_id,0,0);
-    if((profile==15||profile==16))return (operation>=1&&operation<=62)||operation==70||operation==71;
+    if((profile==15||profile==16))return (operation>=1&&operation<=62)||
+        (!InterlockedCompareExchange(&core_scanned,0,0)&&(operation==70||operation==71));
     if(profile==1)return operation>=1&&operation<=71;
     if(profile==14)return operation>=1&&operation<=71&&operation!=69;
     if(profile==5)return operation>=1&&operation<=71&&operation!=69;

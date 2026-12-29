@@ -242,7 +242,10 @@ static bool core_fingerprint(HMODULE core) {
                               nullptr, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
     if (file == INVALID_HANDLE_VALUE) return false;
     LARGE_INTEGER size{};
-    bool valid = GetFileSizeEx(file, &size) && core_size_supported(static_cast<uint64_t>(size.QuadPart));
+    // Unknown sizes may still qualify for the signature-scan fallback;
+    // exact selection below remains hash+size+timestamp+image-size strict.
+    bool valid = GetFileSizeEx(file, &size) && size.QuadPart > 0 &&
+        size.QuadPart <= 256 * 1024 * 1024;
     BCRYPT_ALG_HANDLE algorithm = nullptr;
     BCRYPT_HASH_HANDLE hash = nullptr;
     if (valid && BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0) {
@@ -262,7 +265,28 @@ static bool core_fingerprint(HMODULE core) {
         BCryptCloseAlgorithmProvider(algorithm, 0);
     } else valid = false;
     CloseHandle(file);
-    return valid;
+    if (valid) return true;
+    // No exact profile: read-only signature scan of the loaded image.
+    // All-or-nothing; see signature_scan.h. Runs under SEH because the
+    // section bytes come from the host process image.
+    __try {
+        const auto bytes = reinterpret_cast<const unsigned char*>(core);
+        const auto dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(bytes);
+        const auto nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(bytes + dos->e_lfanew);
+        const auto section = IMAGE_FIRST_SECTION(nt);
+        if (nt->FileHeader.NumberOfSections > 32) return false;
+        CoreScanSection sections[32]{};
+        for (int i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
+            sections[i] = {section[i].VirtualAddress,
+                           section[i].Misc.VirtualSize,
+                           bytes + section[i].VirtualAddress,
+                           (section[i].Characteristics & IMAGE_SCN_MEM_EXECUTE) != 0};
+        }
+        uint32_t rvas[core_signature_count]{};
+        if (!core_scan_signatures(sections, nt->FileHeader.NumberOfSections, rvas))
+            return false;
+        return core_select_scanned(rvas);
+    } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
 }
 
 static DWORD WINAPI WxInspectCoreVersion(void*) {

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include "protocol.h"
 #include "compatibility.h"
+#include "signature_scan.h"
 #ifndef WERC_BRIDGE_SHA256
 #error WERC_BRIDGE_SHA256 must be set by the verified source build
 #endif
@@ -98,6 +99,41 @@ static uintptr_t export_rva(HMODULE image,const char* name) {
     const auto fn=GetProcAddress(image,name);
     return fn ? reinterpret_cast<uintptr_t>(fn)-reinterpret_cast<uintptr_t>(image) : 0;
 }
+
+// Unknown build fallback: read-only signature scan of the on-disk image.
+// Returns scanned text-entry RVAs for the live-entry hook check, or empty
+// when any signature misses or is ambiguous (build stays unsupported).
+static std::vector<uint32_t> scan_core_file(HANDLE file) {
+    LARGE_INTEGER size{};
+    if(!GetFileSizeEx(file,&size) || size.QuadPart<=0 || size.QuadPart>256*1024*1024) return {};
+    std::vector<unsigned char> image(static_cast<size_t>(size.QuadPart));
+    LARGE_INTEGER zero{}; DWORD got=0;
+    if(!SetFilePointerEx(file,zero,nullptr,FILE_BEGIN) ||
+       !ReadFile(file,image.data(),static_cast<DWORD>(image.size()),&got,nullptr) ||
+       got!=image.size()) return {};
+    const auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image.data());
+    if(dos->e_magic!=IMAGE_DOS_SIGNATURE || dos->e_lfanew<64 ||
+       dos->e_lfanew+sizeof(IMAGE_NT_HEADERS64)>image.size()) return {};
+    const auto nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(image.data()+dos->e_lfanew);
+    if(nt->Signature!=IMAGE_NT_SIGNATURE || nt->FileHeader.Machine!=IMAGE_FILE_MACHINE_AMD64 ||
+       nt->OptionalHeader.Magic!=IMAGE_NT_OPTIONAL_HDR64_MAGIC ||
+       nt->FileHeader.NumberOfSections>32) return {};
+    const auto section=IMAGE_FIRST_SECTION(nt);
+    CoreScanSection sections[32]{};
+    for(int i=0;i<nt->FileHeader.NumberOfSections;++i) {
+        const bool exec=(section[i].Characteristics&IMAGE_SCN_MEM_EXECUTE)!=0;
+        if(exec && (section[i].PointerToRawData+section[i].SizeOfRawData>image.size())) return {};
+        sections[i]={section[i].VirtualAddress,
+                     exec?section[i].SizeOfRawData:section[i].Misc.VirtualSize,
+                     image.data()+section[i].PointerToRawData,exec};
+    }
+    uint32_t rvas[core_signature_count]{};
+    if(!core_scan_signatures(sections,nt->FileHeader.NumberOfSections,rvas)) return {};
+    std::vector<uint32_t> entries;
+    for(size_t i=0;i<core_signature_count;++i)
+        if(core_signatures[i].kind==0) entries.push_back(rvas[i]);
+    return entries;
+}
 struct Session {
     Handle process,bridge_file,core_file,mutex;
     DWORD pid=0;uint64_t started=0;
@@ -131,7 +167,38 @@ struct Session {
         core_file.value=CreateFileW(core.szExePath,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(core_file.value==INVALID_HANDLE_VALUE) return ERROR_ACCESS_DENIED;
         CoreVariant variant=CoreVariant::Unsupported;
-        if(!hash_file(core_file,nullptr,&variant)) return ERROR_REVISION_MISMATCH;
+        if(!hash_file(core_file,nullptr,&variant)) {
+            // No exact profile: try the all-or-nothing signature scan.
+            auto scanned=scan_core_file(core_file);
+            if(scanned.empty()) return ERROR_REVISION_MISMATCH;
+            variant=CoreVariant::Scanned;
+            if(!core_install_layout(exe,core.szExePath,variant)) return ERROR_INVALID_NAME;
+            // Live entries must byte-match disk at the scanned RVAs
+            // (refuse pre-existing hooks), mapping RVA via section table.
+            std::vector<unsigned char> image;
+            {
+                LARGE_INTEGER sz{}; if(!GetFileSizeEx(core_file,&sz)) return ERROR_INVALID_DATA;
+                image.resize(static_cast<size_t>(sz.QuadPart));
+                LARGE_INTEGER z{}; DWORD got=0;
+                if(!SetFilePointerEx(core_file,z,nullptr,FILE_BEGIN) ||
+                   !ReadFile(core_file,image.data(),static_cast<DWORD>(image.size()),&got,nullptr) ||
+                   got!=image.size()) return ERROR_INVALID_DATA;
+            }
+            const auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(image.data());
+            const auto nt=reinterpret_cast<const IMAGE_NT_HEADERS64*>(image.data()+dos->e_lfanew);
+            const auto section=IMAGE_FIRST_SECTION(nt);
+            for(auto rva:scanned) {
+                const unsigned char* disk=nullptr;
+                for(int i=0;i<nt->FileHeader.NumberOfSections;++i) {
+                    if(rva>=section[i].VirtualAddress &&
+                       rva+32<=section[i].VirtualAddress+section[i].SizeOfRawData)
+                        disk=image.data()+section[i].PointerToRawData+(rva-section[i].VirtualAddress);
+                }
+                unsigned char live[32]{}; SIZE_T read=0;
+                if(!disk || !ReadProcessMemory(process,core.modBaseAddr+rva,live,32,&read) ||
+                   read!=32 || std::memcmp(disk,live,32)) return ERROR_INVALID_DATA;
+            }
+        }
         if(!core_install_layout(exe,core.szExePath,variant)) return ERROR_INVALID_NAME;
         // Refuse pre-existing hooks at the two entries we depend on. File
         // offsets use this exact image's .text mapping (RVA - 0xc00).
@@ -151,6 +218,8 @@ struct Session {
                 if(!SetFilePointerEx(core_file,offset,nullptr,FILE_BEGIN) || !ReadFile(core_file,disk,32,&n,nullptr) || n!=32 ||
                    !ReadProcessMemory(process,core.modBaseAddr+entry.rva,live,32,&got) || got!=32 || std::memcmp(disk,live,32)) return ERROR_INVALID_DATA;
             }
+        } else if(variant==CoreVariant::Scanned) {
+            // Entries already hook-checked against scanned RVAs above.
         } else {
             for(auto rva:variant==CoreVariant::WeChat42157 ? profile42157 : variant==CoreVariant::WeChat42111 ? profile42111 : variant==CoreVariant::WeChat42053 ? profile53 : variant==CoreVariant::WeChat42052 ? profile52 : legacy) {
                 LARGE_INTEGER offset{};offset.QuadPart=rva-0xc00;

@@ -50,7 +50,7 @@ impl NativeProfile {
                         | NativeFeature::ArticleHistory
                 ),
                 11 => true,
-                15 | 16 => matches!(
+                15 | 16 | 17 => matches!(
                     feature,
                     NativeFeature::Messaging
                         | NativeFeature::Quotes
@@ -101,8 +101,13 @@ impl NativeProfile {
                     Availability::Blocked
                 },
                 reason: format!(
-                    "微信 {} · 精确构建档案 {} · {}",
+                    "微信 {} · {} {} · {}",
                     self.version,
+                    if self.layout == 17 {
+                        "特征扫描适配（档案"
+                    } else {
+                        "精确构建档案"
+                    },
                     self.layout,
                     if ready {
                         "已启用后台原生适配"
@@ -220,6 +225,14 @@ pub fn version_status(version: &str, architecture: &str) -> (&'static str, Strin
             ),
         );
     }
+    if architecture == "x86_64" {
+        return (
+            "native_check_required",
+            format!(
+                "微信 {version} 尚无精确构建档案；连接时将尝试运行时特征扫描，全部入口唯一命中才启用，扫描失败则拒绝连接。结构偏移未经此构建验证，设置功能保持关闭。"
+            ),
+        );
+    }
     (
         "unsupported",
         format!("已读取微信 {version} / {architecture}；尚无此精确构建的原生适配档案。"),
@@ -255,6 +268,16 @@ pub fn select(
         ),
     ))
 }
+
+/// Synthetic profile for unknown builds admitted only via runtime
+/// signature scan (layout 17 = profile 15/16 offsets, unverified for the
+/// scanned build; settings remain disabled in native code).
+pub static SCANNED_PROFILE: NativeProfile = NativeProfile {
+    version: "未知构建（特征扫描）",
+    sha256: "",
+    layout: 17,
+    enabled: true,
+};
 
 #[cfg(windows)]
 pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
@@ -331,7 +354,17 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
         }
         hash.update(&buffer[..n]);
     }
-    let profile = select(&version, architecture, &hex::encode(hash.finalize()))?;
+    let digest = hex::encode(hash.finalize());
+    let profile = match select(&version, architecture, &digest) {
+        Ok(profile) => profile,
+        // Unknown exact build: let host/bridge attempt the all-or-nothing
+        // signature scan; they reject the connection if any entry misses
+        // or is ambiguous. Known-but-pending builds stay pending.
+        Err(e) if e.code == "NATIVE_BUILD_UNSUPPORTED" && architecture == "x86_64" => {
+            &SCANNED_PROFILE
+        }
+        Err(e) => return Err(e),
+    };
     // The host rechecks the held disk image and live entries before attaching.
     Ok(profile)
 }
@@ -462,6 +495,12 @@ mod tests {
             version_status("4.1.15.13", "x86_64").0,
             "native_check_required"
         );
-        assert_eq!(version_status("0.0.0.1", "x86_64").0, "unsupported");
+        assert_eq!(
+            version_status("0.0.0.1", "x86_64").0,
+            "native_check_required"
+        );
+        assert_eq!(version_status("0.0.0.1", "x86").0, "unsupported");
+        assert!(SCANNED_PROFILE.supports(NativeFeature::Messaging));
+        assert!(!SCANNED_PROFILE.supports(NativeFeature::ArticleHistory));
     }
 }
