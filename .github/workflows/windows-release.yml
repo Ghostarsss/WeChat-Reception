@@ -6,7 +6,7 @@ on:
       release_tag:
         description: "Release tag to create (e.g. v1.3.0-ghostar.1)"
         required: true
-        default: "v1.3.0-slim.12"
+        default: "v1.3.0-slim.13"
       prerelease:
         description: "Mark as prerelease"
         type: boolean
@@ -108,7 +108,7 @@ jobs:
           "@
           $notes | Set-Content release-notes.md -Encoding utf8
           $assets = Get-ChildItem release-assets | ForEach-Object FullName
-          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeChat-Reception v1.3.0-slim.12",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
+          $args = @('release','create',$env:TAG) + $assets + @('--title',"WeChat-Reception v1.3.0-slim.13",'--notes-file','release-notes.md','--target',$env:GITHUB_SHA)
           if ($env:PRERELEASE -eq 'true') { $args += '--prerelease' }
           & gh @args
           if ($LASTEXITCODE -ne 0) { throw 'gh release create failed' }
