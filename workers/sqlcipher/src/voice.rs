@@ -8,8 +8,69 @@ use rusqlite::Connection;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, &'static str> {
-    let server = anchor.server_key().ok_or("LIVE_VOICE_ANCHOR_INVALID")?;
+fn diag_index(value: &rusqlite::types::Value) -> String {
+    use rusqlite::types::Value;
+    let raw = match value {
+        Value::Null => "NULL".to_string(),
+        Value::Integer(v) if *v < 0 => format!("N{}", v.unsigned_abs()),
+        Value::Integer(v) => v.to_string(),
+        Value::Real(v) => format!("{}", *v as i64),
+        Value::Text(s) if s.is_empty() => "EMPTY".to_string(),
+        Value::Text(s) => s
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() {
+                    c.to_ascii_uppercase()
+                } else {
+                    '_'
+                }
+            })
+            .take(8)
+            .collect(),
+        Value::Blob(_) => "BLOB".to_string(),
+    };
+    raw.chars().take(8).collect()
+}
+
+fn index_sort_key(value: &rusqlite::types::Value) -> (i64, String) {
+    use rusqlite::types::Value;
+    let numeric = match value {
+        Value::Integer(v) => *v,
+        Value::Real(v) => *v as i64,
+        Value::Text(s) => s.trim().parse::<i64>().unwrap_or(0),
+        _ => 0,
+    };
+    (numeric, diag_index(value))
+}
+
+/// Diagnostic error code carrying only metadata (typeof / length /
+/// data_index / SILK header offset), never content. Kept within the
+/// worker error-code charset (uppercase, digits, underscore) and the
+/// 64-byte limit enforced by the caller.
+fn diag_error(
+    base: &str,
+    typeof_: &str,
+    length: Option<i64>,
+    index: &rusqlite::types::Value,
+    header_offset: Option<usize>,
+) -> String {
+    let offset = match header_offset {
+        Some(v) => v.to_string(),
+        None => "NONE".to_string(),
+    };
+    format!(
+        "{base}_T{}_L{}_I{}_O{}",
+        typeof_.to_ascii_uppercase(),
+        length.unwrap_or(-1),
+        diag_index(index),
+        offset
+    )
+}
+
+fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, String> {
+    let server = anchor
+        .server_key()
+        .ok_or_else(|| "LIVE_VOICE_ANCHOR_INVALID".to_string())?;
     for (table, required) in [
         ("Name2Id", &["user_name"][..]),
         (
@@ -30,19 +91,19 @@ fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, &'s
                 [table],
                 |r| r.get(0),
             )
-            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED")?;
+            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string())?;
         if !exists {
-            return Err("LIVE_VOICE_SCHEMA_UNSUPPORTED");
+            return Err("LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string());
         }
         let columns: Vec<String> = c
             .prepare("SELECT name FROM pragma_table_info(?1) LIMIT 65")
-            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED")?
+            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string())?
             .query_map([table], |r| r.get(0))
-            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED")?
+            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string())?
             .collect::<Result<_, _>>()
-            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED")?;
+            .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string())?;
         if columns.len() > 64 || !required.iter().all(|n| columns.iter().any(|c| c == n)) {
-            return Err("LIVE_VOICE_SCHEMA_UNSUPPORTED");
+            return Err("LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string());
         }
     }
     // Zero tolerance keeps the exact live-path match. A positive tolerance
@@ -56,7 +117,15 @@ fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, &'s
             anchor.timestamp.saturating_add(300),
         )
     };
-    let mut statement=c.prepare("SELECT length(voice_data),CASE WHEN typeof(voice_data)='blob' AND length(voice_data) BETWEEN 1 AND 262144 THEN voice_data ELSE NULL END FROM VoiceInfo WHERE chat_name_id IN (SELECT rowid FROM Name2Id WHERE user_name=?4) AND svr_id=?1 AND create_time BETWEEN ?2 AND ?3 LIMIT 2").map_err(|_|"LIVE_VOICE_SCHEMA_UNSUPPORTED")?;
+    // A voice may be stored as several VoiceInfo shards distinguished by
+    // data_index; fetch them all and concatenate in data_index order
+    // before validating the SILK header (never judge the header from an
+    // arbitrary first row).
+    let mut statement = c
+        .prepare(
+            "SELECT typeof(voice_data),length(voice_data),data_index,chat_name_id,create_time,             CASE WHEN typeof(voice_data)='blob' AND length(voice_data) BETWEEN 1 AND 262144              THEN voice_data ELSE NULL END FROM VoiceInfo              WHERE chat_name_id IN (SELECT rowid FROM Name2Id WHERE user_name=?4)              AND svr_id=?1 AND create_time BETWEEN ?2 AND ?3 LIMIT 65",
+        )
+        .map_err(|_| "LIVE_VOICE_SCHEMA_UNSUPPORTED".to_string())?;
     let mut rows = statement
         .query(rusqlite::params![
             server,
@@ -64,48 +133,110 @@ fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, &'s
             latest,
             anchor.conversation()
         ])
-        .map_err(|_| "LIVE_VOICE_READ_FAILED")?;
-    let Some(row) = rows.next().map_err(|_| "LIVE_VOICE_READ_FAILED")? else {
-        return Ok(None);
-    };
-    let length: Option<i64> = row.get(0).map_err(|_| "LIVE_VOICE_INVALID")?;
-    let bytes = Zeroizing::new(
-        row.get::<_, Option<Vec<u8>>>(1)
-            .map_err(|_| "LIVE_VOICE_INVALID")?
-            .ok_or("LIVE_VOICE_UNAVAILABLE")?,
-    );
-    if length != Some(bytes.len() as i64) {
-        return Err("LIVE_VOICE_INVALID_LENGTH");
+        .map_err(|_| "LIVE_VOICE_READ_FAILED".to_string())?;
+    struct Shard {
+        typeof_: String,
+        length: Option<i64>,
+        index: rusqlite::types::Value,
+        chat: i64,
+        create_time: i64,
+        bytes: Option<Vec<u8>>,
     }
-    // WeChat 4.2.2.x may store voice_data without the leading 0x02
-    // framing byte; normalize to the canonical SILK stream. Any other
-    // header remains invalid (no guessing at encrypted/foreign data).
-    let normalized;
-    let bytes: &[u8] = if bytes.starts_with(b"\x02#!SILK_V3") {
-        &bytes
-    } else if bytes.starts_with(b"#!SILK_V3") {
-        normalized = {
-            let mut v = Vec::with_capacity(bytes.len() + 1);
-            v.push(0x02);
-            v.extend_from_slice(&bytes);
-            Zeroizing::new(v)
+    let mut shards: Vec<Shard> = Vec::new();
+    while let Some(row) = rows.next().map_err(|_| "LIVE_VOICE_READ_FAILED".to_string())? {
+        shards.push(Shard {
+            typeof_: row
+                .get(0)
+                .map_err(|_| "LIVE_VOICE_INVALID".to_string())?,
+            length: row.get(1).map_err(|_| "LIVE_VOICE_INVALID".to_string())?,
+            index: row.get(2).map_err(|_| "LIVE_VOICE_INVALID".to_string())?,
+            chat: row.get(3).map_err(|_| "LIVE_VOICE_INVALID".to_string())?,
+            create_time: row.get(4).map_err(|_| "LIVE_VOICE_INVALID".to_string())?,
+            bytes: row.get(5).map_err(|_| "LIVE_VOICE_INVALID".to_string())?,
+        });
+    }
+    if shards.is_empty() {
+        return Ok(None);
+    }
+    if shards.len() > 64 {
+        return Err("LIVE_VOICE_AMBIGUOUS".to_string());
+    }
+    // Shards of one voice share conversation and create_time; anything
+    // else matching the anchor is a distinct candidate, not a shard.
+    let (chat, create_time) = (shards[0].chat, shards[0].create_time);
+    if shards
+        .iter()
+        .any(|s| s.chat != chat || s.create_time != create_time)
+    {
+        return Err("LIVE_VOICE_AMBIGUOUS".to_string());
+    }
+    shards.sort_by(|a, b| index_sort_key(&a.index).cmp(&index_sort_key(&b.index)));
+    if shards
+        .windows(2)
+        .any(|w| diag_index(&w[0].index) == diag_index(&w[1].index))
+    {
+        return Err("LIVE_VOICE_AMBIGUOUS".to_string());
+    }
+    let mut joined = Zeroizing::new(Vec::new());
+    for shard in &shards {
+        let Some(bytes) = &shard.bytes else {
+            return Err(diag_error(
+                "LIVE_VOICE_UNAVAILABLE",
+                &shard.typeof_,
+                shard.length,
+                &shard.index,
+                None,
+            ));
         };
-        &normalized
-    } else {
-        // Diagnostic classification by first byte only (no content
-        // leaves the worker): tells apart zeroed/encrypted/foreign
-        // headers on new WeChat builds without guessing a decode.
-        return Err(match bytes.first() {
+        if shard.length != Some(bytes.len() as i64) {
+            return Err(diag_error(
+                "LIVE_VOICE_INVALID_LENGTH",
+                &shard.typeof_,
+                shard.length,
+                &shard.index,
+                None,
+            ));
+        }
+        if joined.len() + bytes.len() > 262144 {
+            return Err(diag_error(
+                "LIVE_VOICE_UNAVAILABLE",
+                &shard.typeof_,
+                Some((joined.len() + bytes.len()) as i64),
+                &shard.index,
+                None,
+            ));
+        }
+        joined.extend_from_slice(bytes);
+    }
+    // Locate the SILK header: it may sit behind a short prefix on newer
+    // builds, and the leading 0x02 framing byte may be absent. Strip any
+    // prefix and normalize to the canonical \x02#!SILK_V3 stream. No
+    // header within the first 512 bytes remains invalid (no guessing at
+    // encrypted/foreign data).
+    const HEADER: &[u8] = b"#!SILK_V3";
+    let search = &joined[..joined.len().min(512)];
+    let offset = search
+        .windows(HEADER.len())
+        .position(|w| w == HEADER);
+    let Some(offset) = offset else {
+        let class = match joined.first() {
             Some(0x00) => "LIVE_VOICE_INVALID_HEADER_00",
             Some(0x01) => "LIVE_VOICE_INVALID_HEADER_01",
             Some(0x03) => "LIVE_VOICE_INVALID_HEADER_03",
             _ => "LIVE_VOICE_INVALID_HEADER_OTHER",
-        });
+        };
+        return Err(diag_error(
+            class,
+            &shards[0].typeof_,
+            Some(joined.len() as i64),
+            &shards[0].index,
+            None,
+        ));
     };
-    if rows.next().map_err(|_| "LIVE_VOICE_READ_FAILED")?.is_some() {
-        return Err("LIVE_VOICE_AMBIGUOUS");
-    }
-    Ok(Some(hex::encode(bytes)))
+    let mut normalized = Zeroizing::new(Vec::with_capacity(joined.len() - offset + 1));
+    normalized.push(0x02);
+    normalized.extend_from_slice(&joined[offset..]);
+    Ok(Some(hex::encode(&*normalized)))
 }
 
 pub(crate) fn read(
@@ -114,7 +245,10 @@ pub(crate) fn read(
     anchor: &LiveVoiceAnchor,
 ) -> Result<LiveVoicePayload, &'static str> {
     let view = ReadView::open(path, key)?;
-    let silk_hex = query(&view.connection, anchor)?;
+    // The worker handles one request per process; leak the bounded
+    // (<=64 byte) diagnostic code to fit the &'static str channel.
+    let silk_hex = query(&view.connection, anchor)
+        .map_err(|code| &*Box::leak(code.into_boxed_str()))?;
     view.check_deadline()?;
     view.connection
         .execute_batch("ROLLBACK")
@@ -249,8 +383,78 @@ mod tests {
         ] {
             let c = fixture();
             insert(&c, 1, anchor.timestamp, 42, bytes);
-            assert_eq!(query(&c, &anchor).unwrap_err(), code);
+            let err = query(&c, &anchor).unwrap_err();
+            assert!(err.starts_with(code), "{err}");
+            assert!(err.contains("_TBLOB_L4_IEMPTY_ONONE"), "{err}");
         }
+    }
+    fn insert_shard(c: &Connection, index: &str, bytes: &[u8]) {
+        c.execute(
+            "INSERT INTO VoiceInfo VALUES(1,1700000000,7,42,?1,?2)",
+            rusqlite::params![bytes, index],
+        )
+        .unwrap();
+    }
+    #[test]
+    fn shards_are_concatenated_in_data_index_order() {
+        let c = fixture();
+        let anchor = LiveVoiceAnchor {
+            username: None,
+            server_id: "42".into(),
+            timestamp: 1700000000,
+            timestamp_tolerance: 0,
+        };
+        // Inserted out of order; numeric order must win over text order
+        // ("10" after "2").
+        insert_shard(&c, "10", b"\x03");
+        insert_shard(&c, "2", b"\x01\x00");
+        insert_shard(&c, "0", b"\x02#!SILK_V3");
+        assert_eq!(
+            query(&c, &anchor).unwrap(),
+            Some(hex::encode(b"\x02#!SILK_V3\x01\x00\x03"))
+        );
+        // A duplicate data_index is ambiguous, not another shard.
+        insert_shard(&c, "2", b"\x09");
+        assert_eq!(query(&c, &anchor).unwrap_err(), "LIVE_VOICE_AMBIGUOUS");
+    }
+    #[test]
+    fn silk_header_at_offset_strips_prefix() {
+        let anchor = LiveVoiceAnchor {
+            username: None,
+            server_id: "42".into(),
+            timestamp: 1700000000,
+            timestamp_tolerance: 0,
+        };
+        for stored in [
+            b"\x00\x00\x02#!SILK_V3\x01".as_slice(),
+            b"\x00\x00#!SILK_V3\x01".as_slice(),
+            b"prefix#!SILK_V3\x01".as_slice(),
+        ] {
+            let c = fixture();
+            insert(&c, 1, anchor.timestamp, 42, stored);
+            assert_eq!(
+                query(&c, &anchor).unwrap(),
+                Some(hex::encode(b"\x02#!SILK_V3\x01"))
+            );
+        }
+    }
+    #[test]
+    fn diagnostic_error_carries_metadata_only() {
+        let anchor = LiveVoiceAnchor {
+            username: None,
+            server_id: "42".into(),
+            timestamp: 1700000000,
+            timestamp_tolerance: 0,
+        };
+        let c = fixture();
+        c.execute(
+            "INSERT INTO VoiceInfo VALUES(1,1700000000,7,42,'text-data','3')",
+            [],
+        )
+        .unwrap();
+        let err = query(&c, &anchor).unwrap_err();
+        assert_eq!(err, "LIVE_VOICE_UNAVAILABLE_TTEXT_L9_I3_ONONE");
+        assert!(err.len() <= 64);
     }
     fn tolerant_anchor(tolerance: i64) -> LiveVoiceAnchor {
         LiveVoiceAnchor {
