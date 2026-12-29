@@ -318,7 +318,7 @@ fn is_zero_i64(value: &i64) -> bool {
 
 /// A voice is selected from an authenticated conversation message window.
 /// Media local IDs are not assumed to equal message-shard local IDs.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LiveVoiceAnchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
