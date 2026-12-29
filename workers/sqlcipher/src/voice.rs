@@ -211,6 +211,28 @@ mod tests {
     }
 
     #[test]
+    fn unsupported_voice_header_reports_first_byte_class() {
+        let anchor = LiveVoiceAnchor {
+            username: None,
+            server_id: "42".into(),
+            timestamp: 1700000000,
+            timestamp_tolerance: 0,
+        };
+        for (first, expected) in [
+            (0x00, "LIVE_VOICE_INVALID_HEADER_00"),
+            (0x01, "LIVE_VOICE_INVALID_HEADER_01"),
+            (0x03, "LIVE_VOICE_INVALID_HEADER_03"),
+            (0x7f, "LIVE_VOICE_INVALID_HEADER_OTHER"),
+        ] {
+            let c = fixture();
+            let mut data = vec![first];
+            data.extend_from_slice(b"not-a-silk-header");
+            insert(&c, 1, anchor.timestamp, 42, &data);
+            assert_eq!(query(&c, &anchor).unwrap_err(), expected);
+        }
+    }
+
+    #[test]
     fn voice_without_framing_byte_is_normalized() {
         let c = fixture();
         let anchor = LiveVoiceAnchor {

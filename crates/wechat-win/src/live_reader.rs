@@ -371,7 +371,7 @@ fn invoke<T: serde::de::DeserializeOwned>(
             .filter(|s| {
                 !s.is_empty()
                     && s.len() <= 64
-                    && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'_')
+                    && s.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
             })
             .ok_or_else(|| error("LIVE_PROTOCOL_INVALID"))?;
         return Err(error(&code));
