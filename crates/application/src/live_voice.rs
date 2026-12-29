@@ -46,6 +46,7 @@ impl Application {
                 username: None,
                 server_id: row.server_id.clone().unwrap_or_default(),
                 timestamp: row.timestamp,
+                timestamp_tolerance: 0,
             };
             if anchor.server_key().is_none() {
                 return Err(AppError::new(

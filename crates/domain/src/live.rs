@@ -312,6 +312,10 @@ impl LiveSessionWindow {
     }
 }
 
+fn is_zero_i64(value: &i64) -> bool {
+    *value == 0
+}
+
 /// A voice is selected from an authenticated conversation message window.
 /// Media local IDs are not assumed to equal message-shard local IDs.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -321,8 +325,16 @@ pub struct LiveVoiceAnchor {
     pub username: Option<String>,
     pub server_id: String,
     pub timestamp: i64,
+    /// Seconds `VoiceInfo.create_time` may precede `timestamp`. Zero (the
+    /// default, omitted on the wire for older peers) requires an exact
+    /// timestamp match; a positive value opens a bounded look-back window
+    /// for anchors stamped at receive time rather than message time.
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub timestamp_tolerance: i64,
 }
 impl LiveVoiceAnchor {
+    /// Upper bound for `timestamp_tolerance`: one week of receive delay.
+    pub const MAX_TIMESTAMP_TOLERANCE: i64 = 604_800;
     pub fn conversation(&self) -> &str {
         self.username.as_deref().unwrap_or("filehelper")
     }
@@ -331,6 +343,7 @@ impl LiveVoiceAnchor {
         (id > 0
             && id.to_string() == self.server_id
             && self.timestamp > 0
+            && (0..=Self::MAX_TIMESTAMP_TOLERANCE).contains(&self.timestamp_tolerance)
             && self.username.as_deref().is_none_or(valid_live_username))
         .then_some(id)
     }

@@ -91,6 +91,7 @@ fn kind(row: &LiveMessage) -> AppResult<ConversationMediaKind> {
                 username: None,
                 server_id: row.server_id.clone().unwrap_or_default(),
                 timestamp: row.timestamp,
+                timestamp_tolerance: 0,
             })
             .server_key()
             .is_none()
@@ -330,6 +331,7 @@ impl Application {
                     username: Some(selected.username.to_string()),
                     server_id: selected.row.server_id.clone().unwrap_or_default(),
                     timestamp: selected.row.timestamp,
+                    timestamp_tolerance: 0,
                 };
                 let silk = self
                     .provider

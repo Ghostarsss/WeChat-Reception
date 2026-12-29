@@ -19,7 +19,59 @@ pub struct ReceivedVoiceStatus {
     pub asset: Option<FileAsset>,
     pub failure_code: Option<String>,
     pub failure_message: Option<String>,
+    /// Failure stage: `locate`（定位消息）/ `check_login`（检查登录）/
+    /// `discover_media`（发现媒体库）/ `read_media`（读取媒体库）/
+    /// `validate`（校验语音）/ `save`（保存）; `done` on success.
+    pub stage: String,
     pub xml_attributes: Vec<String>,
+}
+
+/// Map an inner (provider/binding) error code onto the unified voice
+/// failure codes. `None` means no specific category applies and the caller
+/// keeps its own `VOICE_BACKFILL_*` code; the inner code is always retained
+/// in the failure message either way.
+fn classify_voice_inner_error(inner: &str) -> Option<&'static str> {
+    if inner.contains("SCHEMA") {
+        Some("VOICE_DB_SCHEMA_UNSUPPORTED")
+    } else if inner.contains("AMBIGUOUS") {
+        Some("VOICE_SOURCE_AMBIGUOUS")
+    } else if inner.contains("ANCHOR") {
+        Some("VOICE_ANCHOR_MISMATCH")
+    } else if inner.contains("SILK") {
+        Some("VOICE_SILK_INVALID")
+    } else if inner.contains("DECRYPT")
+        || inner.contains("CIPHER")
+        || inner.contains("_KEY")
+        || inner.starts_with("KEY_")
+    {
+        Some("VOICE_DB_DECRYPT_FAILED")
+    } else if inner.contains("IDENTITY") || inner.contains("CONTEXT") {
+        Some("VOICE_CONTEXT_CHANGED")
+    } else if inner.contains("SOURCE_NOT_FOUND")
+        || inner.contains("DATABASE_NOT_FOUND")
+        || inner.contains("DB_NOT_FOUND")
+        || inner.contains("MEDIA_DB")
+    {
+        Some("VOICE_MEDIA_DB_NOT_FOUND")
+    } else if inner.contains("NOT_FOUND") || inner.contains("NOT_CACHED") {
+        Some("VOICE_NOT_FOUND")
+    } else {
+        None
+    }
+}
+
+/// A classified backfill failure: unified error code/message plus the
+/// stage at which recovery stopped.
+struct VoiceBackfillFailure {
+    error: AppError,
+    stage: &'static str,
+}
+
+fn voice_failure(stage: &'static str, code: &str, message: String) -> VoiceBackfillFailure {
+    VoiceBackfillFailure {
+        error: AppError::new(code, &message),
+        stage,
+    }
 }
 
 fn voicemsg_attribute_names(metadata: Option<&str>) -> Vec<String> {
@@ -208,12 +260,14 @@ impl Application {
                     asset: Some(asset),
                     failure_code: None,
                     failure_message: None,
+                    stage: "done".into(),
                     xml_attributes,
                 },
-                Err(e) => ReceivedVoiceStatus {
+                Err(f) => ReceivedVoiceStatus {
                     asset: None,
-                    failure_code: Some(e.code.clone()),
-                    failure_message: Some(e.message.clone()),
+                    failure_code: Some(f.error.code.clone()),
+                    failure_message: Some(f.error.message.clone()),
+                    stage: f.stage.into(),
                     xml_attributes,
                 },
             });
@@ -237,24 +291,28 @@ impl Application {
             asset: Some(asset),
             failure_code: None,
             failure_message: None,
+            stage: "done".into(),
             xml_attributes: Vec::new(),
         })
     }
     /// Try to recover a received voice from WeChat's local media library by
     /// server ID (the native message ID) and store it as the observation's
-    /// encrypted asset. Failures are classified AppErrors (step + inner
-    /// code) so the UI/diagnostics can show exactly where recovery stopped;
+    /// encrypted asset. Failures carry a unified VOICE_* code, the stage
+    /// that stopped, and the inner VOICE_BACKFILL_* code in the message so
+    /// the UI/diagnostics can show exactly where recovery stopped;
     /// the caller keeps the unsaved state and a later retry can succeed.
     fn backfill_received_voice(
         &self,
         account: &str,
         payload: &werc_domain::receive::ReceivedTextPayload,
-    ) -> AppResult<FileAsset> {
-        let fail = |code: &str, message: &str| AppError::new(code, message);
-        let _guard = self
-            .received_media_guard
-            .try_lock()
-            .map_err(|_| fail("VOICE_BACKFILL_BUSY", "另一项媒体操作进行中，请重试"))?;
+    ) -> Result<FileAsset, VoiceBackfillFailure> {
+        let _guard = self.received_media_guard.try_lock().map_err(|_| {
+            voice_failure(
+                "locate",
+                "VOICE_BACKFILL_BUSY",
+                "另一项媒体操作进行中，请重试".into(),
+            )
+        })?;
         let server_id = payload
             .message
             .native_message_id
@@ -262,68 +320,92 @@ impl Application {
             .ok()
             .filter(|id| *id > 0)
             .ok_or_else(|| {
-                fail(
-                    "VOICE_BACKFILL_ANCHOR_INVALID",
-                    "语音没有可用的服务器消息 ID，无法定位本地媒体",
+                voice_failure(
+                    "locate",
+                    "VOICE_ANCHOR_MISMATCH",
+                    "语音没有可用的服务器消息 ID，无法定位本地媒体（VOICE_BACKFILL_ANCHOR_INVALID）"
+                        .into(),
                 )
             })?;
         let timestamp = chrono::DateTime::parse_from_rfc3339(&payload.observed_at)
-            .map_err(|_| fail("VOICE_BACKFILL_ANCHOR_INVALID", "语音观测时间无效"))?
+            .map_err(|_| {
+                voice_failure(
+                    "locate",
+                    "VOICE_ANCHOR_MISMATCH",
+                    "语音观测时间无效（VOICE_BACKFILL_ANCHOR_INVALID）".into(),
+                )
+            })?
             .timestamp();
         let username = payload
             .route
             .as_ref()
             .map(|r| r.conversation.clone())
             .or_else(|| (payload.target_id != "filehelper").then(|| payload.target_id.clone()));
+        // observed_at is the receive-observation time, not the message
+        // create_time stored in VoiceInfo; allow a bounded look-back
+        // window while svr_id + conversation stay exact and unique.
         let anchor = werc_domain::live::LiveVoiceAnchor {
             username,
             server_id: server_id.to_string(),
             timestamp,
+            timestamp_tolerance: werc_domain::live::LiveVoiceAnchor::MAX_TIMESTAMP_TOLERANCE,
         };
         if anchor.server_key().is_none() {
-            return Err(fail(
-                "VOICE_BACKFILL_ANCHOR_INVALID",
-                "语音定位参数无效（会话或时间）",
+            return Err(voice_failure(
+                "locate",
+                "VOICE_ANCHOR_MISMATCH",
+                "语音定位参数无效（会话或时间）（VOICE_BACKFILL_ANCHOR_INVALID）".into(),
             ));
         }
         let (context, revision) = self.checked_send_context(account, "filehelper").map_err(|e| {
-            fail(
-                "VOICE_BACKFILL_CONTEXT",
-                &format!("当前连接不可用（{}）", e.code),
+            voice_failure(
+                "check_login",
+                "VOICE_CONTEXT_CHANGED",
+                format!("当前连接不可用（VOICE_BACKFILL_CONTEXT：{}）", e.code),
             )
         })?;
         if payload.sender_id != context.sender_id {
-            return Err(fail(
-                "VOICE_BACKFILL_IDENTITY_MISMATCH",
-                "语音所属登录身份与当前连接不同",
+            return Err(voice_failure(
+                "check_login",
+                "VOICE_CONTEXT_CHANGED",
+                "语音所属登录身份与当前连接不同（VOICE_BACKFILL_IDENTITY_MISMATCH）".into(),
             ));
         }
-        let lease = self
-            .browse_lease("received-voice-backfill")
-            .map_err(|e| fail("VOICE_BACKFILL_LEASE", &format!("读取租约失败（{}）", e.code)))?;
+        let lease = self.browse_lease("received-voice-backfill").map_err(|e| {
+            voice_failure(
+                "discover_media",
+                "VOICE_BACKFILL_LEASE",
+                format!("读取租约失败（{}）", e.code),
+            )
+        })?;
         let sources = self
             .enrolled_message_sources(account, &context.sender_id)
             .map_err(|e| {
-                fail(
-                    "VOICE_BACKFILL_SOURCE_LOOKUP",
-                    &format!("已绑定数据源查询失败（{}）", e.code),
+                voice_failure(
+                    "discover_media",
+                    "VOICE_MEDIA_DB_NOT_FOUND",
+                    format!("已绑定数据源查询失败（VOICE_BACKFILL_SOURCE_LOOKUP：{}）", e.code),
                 )
             })?;
         if sources.is_empty() {
-            return Err(fail(
-                "VOICE_BACKFILL_NO_ENROLLED_SOURCE",
-                "尚无已绑定的微信数据源，无法读取本地媒体库（先完成历史/来源绑定）",
+            return Err(voice_failure(
+                "discover_media",
+                "VOICE_MEDIA_DB_NOT_FOUND",
+                "尚无已绑定的微信数据源，无法读取本地媒体库（先完成历史/来源绑定）（VOICE_BACKFILL_NO_ENROLLED_SOURCE）"
+                    .into(),
             ));
         }
-        let mut last_error: Option<AppError> = None;
+        let mut last_error: Option<VoiceBackfillFailure> = None;
         let mut saw_not_cached = false;
         for source in sources {
             let fingerprint = match self.live_read_binding(account, &source.database) {
                 Ok((_, _, fingerprint)) => fingerprint,
                 Err(e) => {
-                    last_error = Some(fail(
-                        "VOICE_BACKFILL_SOURCE_BINDING",
-                        &format!("数据源绑定校验失败（{}）", e.code),
+                    last_error = Some(voice_failure(
+                        "discover_media",
+                        classify_voice_inner_error(&e.code)
+                            .unwrap_or("VOICE_BACKFILL_SOURCE_BINDING"),
+                        format!("数据源绑定校验失败（VOICE_BACKFILL_SOURCE_BINDING：{}）", e.code),
                     ));
                     continue;
                 }
@@ -341,37 +423,57 @@ impl Application {
                     continue;
                 }
                 Err(e) => {
-                    last_error = Some(fail(
-                        "VOICE_BACKFILL_READ_FAILED",
-                        &format!("本地媒体库读取失败（{}）", e.code),
+                    // Subdivide by the inner code (schema / decrypt / key /
+                    // ambiguous / anchor / identity / not-found ...); an
+                    // unclassified read failure keeps VOICE_BACKFILL_READ_FAILED
+                    // rather than masquerading as "not found".
+                    last_error = Some(voice_failure(
+                        "read_media",
+                        classify_voice_inner_error(&e.code)
+                            .unwrap_or("VOICE_BACKFILL_READ_FAILED"),
+                        format!("本地媒体库读取失败（VOICE_BACKFILL_READ_FAILED：{}）", e.code),
                     ));
                     continue;
                 }
             };
             if silk.is_empty() || silk.len() > 262144 || werc_domain::voice::silk_duration(&silk).is_err() {
-                return Err(fail(
-                    "VOICE_BACKFILL_SILK_INVALID",
-                    "本地媒体库中的语音数据无效",
+                return Err(voice_failure(
+                    "validate",
+                    "VOICE_SILK_INVALID",
+                    "本地媒体库中的语音数据无效（VOICE_BACKFILL_SILK_INVALID）".into(),
                 ));
             }
             if self.checked_send_context(account, "filehelper").ok()
                 != Some((context.clone(), revision))
             {
-                return Err(fail(
-                    "VOICE_BACKFILL_CONTEXT",
-                    "读取期间连接或身份已变化，请重试",
+                return Err(voice_failure(
+                    "check_login",
+                    "VOICE_CONTEXT_CHANGED",
+                    "读取期间连接或身份已变化，请重试（VOICE_BACKFILL_CONTEXT）".into(),
                 ));
             }
             let protected = self
                 .encrypt_file_local(account, "received-voice.silk", silk.to_vec())
-                .map_err(|e| fail("VOICE_BACKFILL_SAVE_FAILED", &format!("语音保存失败（{}）", e.code)))?;
+                .map_err(|e| {
+                    voice_failure(
+                        "save",
+                        "VOICE_BACKFILL_SAVE_FAILED",
+                        format!("语音保存失败（{}）", e.code),
+                    )
+                })?;
             let proof = self
                 .send_digest(
                     account,
                     "received-voice-link",
                     &(&payload.id, &protected.asset.id, &protected.asset.sha256),
                 )
-                .map_err(|e| fail("VOICE_BACKFILL_SAVE_FAILED", &format!("语音关联失败（{}）", e.code)))?;
+                .map_err(|e| {
+                    voice_failure(
+                        "save",
+                        "VOICE_BACKFILL_SAVE_FAILED",
+                        format!("语音关联失败（{}）", e.code),
+                    )
+                })?;
             self.repository
                 .save_received_voice_file(
                     &protected,
@@ -381,17 +483,29 @@ impl Application {
                         proof: &proof,
                     },
                 )
-                .map_err(|e| fail("VOICE_BACKFILL_SAVE_FAILED", &format!("语音落库失败（{}）", e.code)))?;
+                .map_err(|e| {
+                    voice_failure(
+                        "save",
+                        "VOICE_BACKFILL_SAVE_FAILED",
+                        format!("语音落库失败（{}）", e.code),
+                    )
+                })?;
             return Ok(protected.asset);
         }
         if saw_not_cached {
-            return Err(fail(
-                "VOICE_BACKFILL_NOT_CACHED",
-                "微信本地媒体库中尚无这条语音（在微信里播放后重试）",
+            return Err(voice_failure(
+                "read_media",
+                "VOICE_NOT_FOUND",
+                "微信本地媒体库中尚无这条语音（在微信里播放后重试）（VOICE_BACKFILL_NOT_CACHED）"
+                    .into(),
             ));
         }
         Err(last_error.unwrap_or_else(|| {
-            fail("VOICE_BACKFILL_READ_FAILED", "本地媒体库读取失败")
+            voice_failure(
+                "read_media",
+                "VOICE_BACKFILL_READ_FAILED",
+                "本地媒体库读取失败".into(),
+            )
         }))
     }
     pub fn received_voice_silk_local(
@@ -667,12 +781,32 @@ impl Application {
 
 #[cfg(test)]
 mod voice_status_tests {
-    use super::voicemsg_attribute_names;
+    use super::{classify_voice_inner_error, voicemsg_attribute_names};
     #[test]
     fn attribute_names_only_no_values() {
         let xml = "<msg><voicemsg voicelength=\"3000\" length=\"123\" fromusername=\"wxid_x\" /></msg>";
         assert_eq!(voicemsg_attribute_names(Some(xml)), vec!["voicelength", "length", "fromusername"]);
         assert!(voicemsg_attribute_names(None).is_empty());
         assert!(voicemsg_attribute_names(Some("<msg><img /></msg>")).is_empty());
+    }
+    #[test]
+    fn inner_codes_map_to_unified_voice_codes() {
+        let cases = [
+            ("LIVE_VOICE_SCHEMA_UNSUPPORTED", "VOICE_DB_SCHEMA_UNSUPPORTED"),
+            ("KEY_NOT_FOUND", "VOICE_DB_DECRYPT_FAILED"),
+            ("MEDIA_DECRYPT_FAILED", "VOICE_DB_DECRYPT_FAILED"),
+            ("LIVE_VOICE_AMBIGUOUS", "VOICE_SOURCE_AMBIGUOUS"),
+            ("LIVE_VOICE_ANCHOR_INVALID", "VOICE_ANCHOR_MISMATCH"),
+            ("NATIVE_CONTEXT_CHANGED", "VOICE_CONTEXT_CHANGED"),
+            ("LIVE_SOURCE_IDENTITY_MISMATCH", "VOICE_CONTEXT_CHANGED"),
+            ("SOURCE_NOT_FOUND", "VOICE_MEDIA_DB_NOT_FOUND"),
+            ("MESSAGE_NOT_FOUND", "VOICE_NOT_FOUND"),
+        ];
+        for (inner, expected) in cases {
+            assert_eq!(classify_voice_inner_error(inner), Some(expected), "{inner}");
+        }
+        // Unclassified read failures keep VOICE_BACKFILL_READ_FAILED upstream.
+        assert_eq!(classify_voice_inner_error("LIVE_VOICE_TIMEOUT"), None);
+        assert_eq!(classify_voice_inner_error("QUERY_CANCELED"), None);
     }
 }
