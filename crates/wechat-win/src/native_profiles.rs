@@ -50,7 +50,7 @@ impl NativeProfile {
                         | NativeFeature::ArticleHistory
                 ),
                 11 => true,
-                15 | 16 | 17 | 18 => matches!(
+                15 | 16 | 18 => matches!(
                     feature,
                     NativeFeature::Messaging
                         | NativeFeature::Quotes
@@ -101,13 +101,8 @@ impl NativeProfile {
                     Availability::Blocked
                 },
                 reason: format!(
-                    "微信 {} · {} {} · {}",
+                    "微信 {} · 精确构建档案 {} · {}",
                     self.version,
-                    if self.layout == 17 {
-                        "特征扫描适配（档案"
-                    } else {
-                        "精确构建档案"
-                    },
                     self.layout,
                     if ready {
                         "已启用后台原生适配"
@@ -223,27 +218,9 @@ pub fn version_status(version: &str, architecture: &str) -> (&'static str, Strin
             ),
         );
     }
-    if architecture == "x86_64" && PROFILES.iter().any(|p| p.version == version) {
-        // Known version without an enabled exact build still gets the
-        // signature-scan attempt at connect time; do not block it here.
-        return (
-            "native_check_required",
-            format!(
-                "已自动识别微信 {version}；无已启用精确档案，连接时将尝试运行时特征扫描，全部入口唯一命中才启用。"
-            ),
-        );
-    }
-    if architecture == "x86_64" {
-        return (
-            "native_check_required",
-            format!(
-                "微信 {version} 尚无精确构建档案；连接时将尝试运行时特征扫描，全部入口唯一命中才启用，扫描失败则拒绝连接。结构偏移未经此构建验证，设置功能保持关闭。"
-            ),
-        );
-    }
     (
         "unsupported",
-        format!("已读取微信 {version} / {architecture}；尚无此精确构建的原生适配档案。"),
+        format!("微信 {version} / {architecture} 无已启用的精确适配档案，已暂停原生连接。请先完成版本适配和全功能验收。"),
     )
 }
 
@@ -277,22 +254,9 @@ pub fn select(
     ))
 }
 
-/// Synthetic profile for unknown builds admitted only via runtime
-/// signature scan (layout 17 = profile 15/16 offsets, unverified for the
-/// scanned build; settings remain disabled in native code).
-pub static SCANNED_PROFILE: NativeProfile = NativeProfile {
-    version: "未知构建（特征扫描）",
-    sha256: "",
-    layout: 17,
-    enabled: true,
-};
-
 #[cfg(windows)]
 pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
-    use sha2::{Digest, Sha256};
     use std::{
-        fs::File,
-        io::Read,
         mem::{size_of, zeroed},
         os::windows::ffi::OsStringExt,
         path::PathBuf,
@@ -339,9 +303,17 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
         found
     }
     .ok_or_else(|| AppError::new("NATIVE_CORE_UNAVAILABLE", "所选进程尚未加载微信核心模块"))?;
-    let architecture = crate::discovery::architecture(&path)?;
-    let (version, _) = crate::discovery::file_version(&path)?;
-    let mut file = File::open(&path)
+    check_core_file(&path)
+}
+
+/// Offline release checks must apply the same policy as a live connection.
+#[cfg(windows)]
+pub fn check_core_file(path: &std::path::Path) -> AppResult<&'static NativeProfile> {
+    use sha2::{Digest, Sha256};
+    use std::{fs::File, io::Read};
+    let architecture = crate::discovery::architecture(path)?;
+    let (version, _) = crate::discovery::file_version(path)?;
+    let mut file = File::open(path)
         .map_err(|_| AppError::new("NATIVE_CORE_UNAVAILABLE", "无法读取当前微信核心模块"))?;
     let mut hash = Sha256::new();
     let mut buffer = [0u8; 65536];
@@ -363,18 +335,8 @@ pub(crate) fn check_process(pid: u32) -> AppResult<&'static NativeProfile> {
         hash.update(&buffer[..n]);
     }
     let digest = hex::encode(hash.finalize());
-    let profile = match select(&version, architecture, &digest) {
-        Ok(profile) => profile,
-        // Unknown exact build: let host/bridge attempt the all-or-nothing
-        // signature scan; they reject the connection if any entry misses
-        // or is ambiguous. Known-but-pending builds stay pending.
-        Err(e) if matches!(e.code.as_str(), "NATIVE_BUILD_UNSUPPORTED" | "NATIVE_ADAPTER_PENDING") && architecture == "x86_64" => {
-            &SCANNED_PROFILE
-        }
-        Err(e) => return Err(e),
-    };
-    // The host rechecks the held disk image and live entries before attaching.
-    Ok(profile)
+    // Never promote an unknown or pending build to a usable messaging profile.
+    select(&version, architecture, &digest)
 }
 
 #[cfg(test)]
@@ -479,11 +441,9 @@ mod tests {
                     .code,
                 "NATIVE_ADAPTER_PENDING"
             );
-            // Pending exact builds still reach the signature scan.
-            assert_eq!(
-                version_status(profile.version, "x86_64").0,
-                "native_check_required"
-            );
+            if !PROFILES.iter().any(|p| p.enabled && p.version == profile.version) {
+                assert_eq!(version_status(profile.version, "x86_64").0, "unsupported");
+            }
         }
     }
     #[test]
@@ -504,12 +464,7 @@ mod tests {
             version_status("4.1.15.13", "x86_64").0,
             "native_check_required"
         );
-        assert_eq!(
-            version_status("0.0.0.1", "x86_64").0,
-            "native_check_required"
-        );
+        assert_eq!(version_status("0.0.0.1", "x86_64").0, "unsupported");
         assert_eq!(version_status("0.0.0.1", "x86").0, "unsupported");
-        assert!(SCANNED_PROFILE.supports(NativeFeature::Messaging));
-        assert!(!SCANNED_PROFILE.supports(NativeFeature::ArticleHistory));
     }
 }

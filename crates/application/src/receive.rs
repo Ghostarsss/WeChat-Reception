@@ -17,11 +17,8 @@ fn scope(account: &str, id: &str) -> String {
 /// Intermediate file-upload observations are sync stages of a file that
 /// arrives complete in a later observation. Storing them yields empty
 /// "file or app message" rows with unknown authors, so they are consumed
-/// but not stored. Suppression no longer depends on parsing the appmsg
-/// subtype (which itself can fail on intermediate XML): any type-49
-/// observation that produces no display card and no complete file
-/// descriptor has nothing renderable or downloadable. Link/mini-program/
-/// quote cards are kept because they produce a card.
+/// but not stored. A failed card parse is not proof of an upload stage:
+/// preserve unknown subtypes, quotes and files with displayable metadata.
 fn incomplete_file_observation(
     sender_id: &str,
     target: &str,
@@ -43,11 +40,17 @@ fn incomplete_file_observation(
         group_author_id: None,
         group_at_user_list: None,
     };
-    if werc_domain::message_card::display_received(&payload).0.is_some() {
+    let Some(xml) = werc_domain::message_card::received_xml(&payload) else {
+        return false;
+    };
+    if werc_domain::message_card::app_subtype(49, xml) != Ok(Some(6))
+        || werc_domain::message_card::display_file(49, xml).is_some()
+        || werc_domain::message_card::display_received(&payload).0.is_some()
+    {
         return false;
     }
     let mut probe = message.clone();
-    probe.metadata = werc_domain::message_card::received_xml(&payload).map(str::to_owned);
+    probe.metadata = Some(xml.to_owned());
     werc_domain::received_media::file_descriptor(&probe).is_err()
 }
 
