@@ -317,7 +317,7 @@ int main() {
     bool opened=false;
     while(transfer(input,&packet,sizeof(packet),false)) {
         DWORD error=0;
-        if(packet.size!=sizeof(packet) || packet.version!=WercProtocolVersion || packet.reserved || packet.operation<1 || packet.operation>71 || packet.operation==6 || packet.operation==8)
+        if(packet.size!=sizeof(packet) || packet.version!=WercProtocolVersion || packet.reserved || packet.operation<1 || packet.operation>72 || packet.operation==6 || packet.operation==8)
             error=ERROR_REVISION_MISMATCH;
         else if(!opened) {
             if(packet.operation!=uint32_t(WercOp::Inspect)) error=ERROR_INVALID_FUNCTION;

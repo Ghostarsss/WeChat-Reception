@@ -444,6 +444,12 @@ int main(int argc,char**) {
     check(download_dispatch(dl)==ERROR_INVALID_PARAMETER,"image operation rejects video type before scheduling");
     dl.operation=uint32_t(WercOp::DownloadVideoBegin);dl.deadline=uint64_t(std::time(nullptr))+60;
     check(download_dispatch(dl)==ERROR_INVALID_PARAMETER,"video rejects unbound profile before scheduling");dl.dropped=2;
+    dl.operation=uint32_t(WercOp::DownloadVoiceBegin);
+    check(download_dispatch(dl)==ERROR_INVALID_PARAMETER,"voice operation rejects image type before scheduling");
+    dl.dropped=3;dl.operation=uint32_t(WercOp::DownloadImageBegin);
+    check(download_dispatch(dl)==ERROR_INVALID_PARAMETER,"image operation rejects voice type before scheduling");
+    dl.operation=uint32_t(WercOp::DownloadVoiceBegin);dl.deadline=uint64_t(std::time(nullptr))+60;
+    check(download_dispatch(dl)==ERROR_INVALID_PARAMETER,"voice rejects unbound profile before scheduling");dl.dropped=2;
     download_result=std::make_shared<DownloadResult>();download_result->packet=dl;
     dl.operation=uint32_t(WercOp::DownloadPoll);
     check(download_dispatch(dl)==0 && dl.receipt==1 && !dl.text[0],"pending download poll has no credentials");

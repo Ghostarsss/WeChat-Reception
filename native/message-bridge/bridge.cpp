@@ -568,7 +568,7 @@ static DWORD dispatch(WercPacket& p) {
     if (p.operation>=29 && p.operation<=32) return video_dispatch(p);
     if(p.operation>=33 && p.operation<=36)return emoticon_dispatch(p);
     if (p.operation>=17 && p.operation<=20) return file_dispatch(p);
-    if((p.operation>=22 && p.operation<=25) || op==WercOp::DownloadFileBegin || op==WercOp::DownloadVideoBegin || op==WercOp::DownloadOriginalImageBegin || op==WercOp::DownloadFavoriteBegin)return download_dispatch(p);
+    if((p.operation>=22 && p.operation<=25) || op==WercOp::DownloadFileBegin || op==WercOp::DownloadVideoBegin || op==WercOp::DownloadOriginalImageBegin || op==WercOp::DownloadFavoriteBegin || op==WercOp::DownloadVoiceBegin)return download_dispatch(p);
     if (op==WercOp::ReceiveVoiceChunk) return receive_voice_chunk(p);
     if (op==WercOp::ReceiveChunk) return receive_chunk(p);
     if (op==WercOp::PrepareTarget) return prepare_target(p);

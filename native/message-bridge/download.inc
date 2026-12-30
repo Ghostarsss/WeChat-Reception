@@ -21,7 +21,7 @@ struct DownloadResult {
 static std::shared_ptr<DownloadResult> download_result;
 static volatile LONG64 download_sequence=0;
 static constexpr uint64_t video_download_limit=16ull*1024*1024;
-static uint64_t download_limit(uint32_t type){return type==4?video_download_limit:image_limit;}
+static uint64_t download_limit(uint32_t type){return type==3?262144ull:type==4?video_download_limit:image_limit;}
 using DownloadFactory=void*(__fastcall*)(void*,void*);
 static DownloadFactory download_original_factory=nullptr;
 static void* volatile download_active_task=nullptr;
@@ -33,7 +33,7 @@ static bool download_hex(const char* text,size_t capacity,size_t exact=0){
     return true;
 }
 static bool download_descriptor_valid(const WercPacket& p){
-    return p.message_id>0 && p.message_id<=download_limit(p.dropped) && (p.dropped==1 || p.dropped==2 || p.dropped==5 || p.dropped==4) &&
+    return p.message_id>0 && p.message_id<=download_limit(p.dropped) && (p.dropped==1 || p.dropped==2 || p.dropped==3 || p.dropped==5 || p.dropped==4) &&
         download_hex(p.text,769) && download_hex(p.text+769,33,32);
 }
 static void* __fastcall download_factory(void* task,void* output){
@@ -189,8 +189,8 @@ struct DownloadTask {
 static DWORD download_dispatch(WercPacket& p){
     const auto op=static_cast<WercOp>(p.operation);
     if(std::memcmp(p.target,"filehelper",11) || !ascii_id(p.attempt,64) || !digest_valid(p.digest))return ERROR_INVALID_PARAMETER;
-    if(op==WercOp::DownloadImageBegin || op==WercOp::DownloadFileBegin || op==WercOp::DownloadVideoBegin || op==WercOp::DownloadOriginalImageBegin || op==WercOp::DownloadFavoriteBegin){
-        if(op==WercOp::DownloadFavoriteBegin ? !(p.dropped==2 || p.dropped==4 || p.dropped==5) : p.dropped!=(op==WercOp::DownloadFileBegin?5u:op==WercOp::DownloadVideoBegin?4u:op==WercOp::DownloadOriginalImageBegin?1u:2u))return ERROR_INVALID_PARAMETER;
+    if(op==WercOp::DownloadImageBegin || op==WercOp::DownloadFileBegin || op==WercOp::DownloadVideoBegin || op==WercOp::DownloadOriginalImageBegin || op==WercOp::DownloadFavoriteBegin || op==WercOp::DownloadVoiceBegin){
+        if(op==WercOp::DownloadFavoriteBegin ? !(p.dropped==2 || p.dropped==4 || p.dropped==5) : p.dropped!=(op==WercOp::DownloadFileBegin?5u:op==WercOp::DownloadVideoBegin?4u:op==WercOp::DownloadVoiceBegin?3u:op==WercOp::DownloadOriginalImageBegin?1u:2u))return ERROR_INVALID_PARAMETER;
         const auto now=uint64_t(std::time(nullptr));
         if((core_profile_id!=1&&(core_profile_id!=5&&core_profile_id!=14)&&core_profile_id!=15&&core_profile_id!=16&&core_profile_id!=18) || p.deadline<=now || p.deadline>now+120 || !download_descriptor_valid(p))return ERROR_INVALID_PARAMETER;
         if(download_result || live_tasks || live_completions)return ERROR_BUSY;

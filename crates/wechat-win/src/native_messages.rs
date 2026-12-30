@@ -40,13 +40,14 @@ mod moment_action;
 mod moment_send;
 #[path = "native_quote.rs"]
 mod quote;
-pub const NATIVE_PROTOCOL_VERSION: u32 = 28;
+pub const NATIVE_PROTOCOL_VERSION: u32 = 29;
 enum DownloadMedia {
     Favorite(u32),
     Image,
     OriginalImage,
     File,
     Video,
+    Voice,
 }
 const PACKET_SIZE: usize = 1528;
 const ACCOUNT: usize = 80;
@@ -465,12 +466,15 @@ impl NativeFileHelperProvider {
             DownloadMedia::OriginalImage => (49, 1u32, true),
             DownloadMedia::File => (27, 5, true),
             DownloadMedia::Video => (28, 4, false),
+            DownloadMedia::Voice => (72, 3, false),
             DownloadMedia::Favorite(2) => (57, 2, false),
             DownloadMedia::Favorite(3 | 8) => (57, 5, true),
             DownloadMedia::Favorite(4) => (57, 4, false),
             DownloadMedia::Favorite(_) => return Err(error("FAVORITE_MEDIA_UNSUPPORTED")),
         };
-        let maximum = if media_type == 4 {
+        let maximum = if media_type == 3 {
+            262144
+        } else if media_type == 4 {
             werc_domain::received_media::RECEIVED_VIDEO_MAX_BYTES
         } else {
             werc_domain::received_media::RECEIVED_MEDIA_MAX_BYTES
@@ -1415,6 +1419,13 @@ impl CapabilityProvider for NativeFileHelperProvider {
         descriptor: &werc_domain::received_media::ReceivedImageDescriptor,
     ) -> AppResult<Zeroizing<Vec<u8>>> {
         self.download_media_bytes(context, descriptor, DownloadMedia::File)
+    }
+    fn download_received_voice(
+        &self,
+        context: &SendContext,
+        descriptor: &werc_domain::received_media::ReceivedImageDescriptor,
+    ) -> AppResult<Zeroizing<Vec<u8>>> {
+        self.download_media_bytes(context, descriptor, DownloadMedia::Voice)
     }
     fn download_original_image(
         &self,

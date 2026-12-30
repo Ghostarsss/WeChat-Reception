@@ -46,6 +46,12 @@ pub fn image_descriptor_in_conversation(
         is_verified_group,
     )
 }
+pub struct ReceivedVoiceDescriptor { pub media: ReceivedImageDescriptor }
+/// Voice (type34): voicemsg voiceurl is the CDN filekey, aeskey decrypts,
+/// length is declared SILK bytes. Group envelope handled like images.
+pub fn voice_descriptor(message: &ReceivedText, is_verified_group: bool) -> AppResult<ReceivedVoiceDescriptor> {
+    Ok(ReceivedVoiceDescriptor { media: attribute_descriptor(message, 34, "voicemsg", "voiceurl", 262144, is_verified_group)? })
+}
 pub struct ReceivedVideoDescriptor {
     pub media: ReceivedImageDescriptor,
 }
@@ -272,6 +278,16 @@ mod tests {
             m.metadata = Some(bad);
             assert!(video_descriptor(&m).is_err());
         }
+    }
+    #[test]
+    fn voice_uses_voicemsg_voiceurl() {
+        let xml = format!("<msg><voicemsg aeskey=\"{}\" voiceurl=\"aabbccdd\" length=\"13558\" voicelength=\"3000\"/></msg>", "ab".repeat(16));
+        let mut m = message(xml);
+        assert!(voice_descriptor(&m, false).is_err());
+        m.message_type = 34;
+        assert_eq!(voice_descriptor(&m, false).unwrap().media.declared_size, 13558);
+        m.metadata = Some(m.metadata.clone().unwrap().replace("voiceurl", "cdnvoiceurl"));
+        assert!(voice_descriptor(&m, false).is_err());
     }
     #[test]
     fn rejects_ambiguous_nested_or_malformed_images() {

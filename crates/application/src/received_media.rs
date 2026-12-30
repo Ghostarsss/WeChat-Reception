@@ -436,61 +436,21 @@ impl Application {
                     continue;
                 }
             };
-            if silk.is_empty() || silk.len() > 262144 || werc_domain::voice::silk_duration(&silk).is_err() {
-                return Err(voice_failure(
-                    "validate",
-                    "VOICE_SILK_INVALID",
-                    "本地媒体库中的语音数据无效（VOICE_BACKFILL_SILK_INVALID）".into(),
-                ));
+            return self.save_backfilled_voice(account, payload, &context, revision, silk);
+        }
+        // Media library miss/invalid (e.g. 4.2.2.13 stores non-SILK bytes):
+        // fall back to native CDN download via voicemsg voiceurl/aeskey.
+        match self.download_voice_fallback(account, payload, &context, revision) {
+            Ok(asset) => return Ok(asset),
+            Err(dl) => {
+                if last_error.is_none() && !saw_not_cached {
+                    return Err(dl);
+                }
+                // Keep media-library classification primary, note download code.
+                if let Some(e) = &mut last_error {
+                    e.error.message = format!("{}；原生下载亦失败（{}）", e.error.message, dl.error.code);
+                }
             }
-            if self.checked_send_context(account, "filehelper").ok()
-                != Some((context.clone(), revision))
-            {
-                return Err(voice_failure(
-                    "check_login",
-                    "VOICE_CONTEXT_CHANGED",
-                    "读取期间连接或身份已变化，请重试（VOICE_BACKFILL_CONTEXT）".into(),
-                ));
-            }
-            let protected = self
-                .encrypt_file_local(account, "received-voice.silk", silk.to_vec())
-                .map_err(|e| {
-                    voice_failure(
-                        "save",
-                        "VOICE_BACKFILL_SAVE_FAILED",
-                        format!("语音保存失败（{}）", e.code),
-                    )
-                })?;
-            let proof = self
-                .send_digest(
-                    account,
-                    "received-voice-link",
-                    &(&payload.id, &protected.asset.id, &protected.asset.sha256),
-                )
-                .map_err(|e| {
-                    voice_failure(
-                        "save",
-                        "VOICE_BACKFILL_SAVE_FAILED",
-                        format!("语音关联失败（{}）", e.code),
-                    )
-                })?;
-            self.repository
-                .save_received_voice_file(
-                    &protected,
-                    &werc_domain::received_media::ReceivedImageBinding {
-                        observation_id: &payload.id,
-                        connection_revision: revision,
-                        proof: &proof,
-                    },
-                )
-                .map_err(|e| {
-                    voice_failure(
-                        "save",
-                        "VOICE_BACKFILL_SAVE_FAILED",
-                        format!("语音落库失败（{}）", e.code),
-                    )
-                })?;
-            return Ok(protected.asset);
         }
         if saw_not_cached {
             return Err(voice_failure(
@@ -507,6 +467,57 @@ impl Application {
                 "本地媒体库读取失败".into(),
             )
         }))
+    }
+
+    fn save_backfilled_voice(
+        &self,
+        account: &str,
+        payload: &werc_domain::receive::ReceivedTextPayload,
+        context: &werc_domain::outbox::SendContext,
+        revision: i64,
+        silk: zeroize::Zeroizing<Vec<u8>>,
+    ) -> Result<FileAsset, VoiceBackfillFailure> {
+        // Normalize missing framing byte from CDN/media variants.
+        let silk: zeroize::Zeroizing<Vec<u8>> = if silk.starts_with(b"#!SILK_V3") {
+            let mut v = Vec::with_capacity(silk.len() + 1);
+            v.push(2u8);
+            v.extend_from_slice(&silk);
+            zeroize::Zeroizing::new(v)
+        } else {
+            silk
+        };
+        if silk.is_empty() || silk.len() > 262144 || werc_domain::voice::silk_duration(&silk).is_err() {
+            return Err(voice_failure("validate", "VOICE_SILK_INVALID", "语音数据无效（VOICE_BACKFILL_SILK_INVALID）".into()));
+        }
+        if self.checked_send_context(account, "filehelper").ok() != Some((context.clone(), revision)) {
+            return Err(voice_failure("check_login", "VOICE_CONTEXT_CHANGED", "读取期间连接或身份已变化，请重试（VOICE_BACKFILL_CONTEXT）".into()));
+        }
+        let protected = self.encrypt_file_local(account, "received-voice.silk", silk.to_vec())
+            .map_err(|e| voice_failure("save", "VOICE_BACKFILL_SAVE_FAILED", format!("语音保存失败（{}）", e.code)))?;
+        let proof = self.send_digest(account, "received-voice-link", &(&payload.id, &protected.asset.id, &protected.asset.sha256))
+            .map_err(|e| voice_failure("save", "VOICE_BACKFILL_SAVE_FAILED", format!("语音关联失败（{}）", e.code)))?;
+        self.repository.save_received_voice_file(&protected, &werc_domain::received_media::ReceivedImageBinding {
+            observation_id: &payload.id, connection_revision: revision, proof: &proof,
+        }).map_err(|e| voice_failure("save", "VOICE_BACKFILL_SAVE_FAILED", format!("语音落库失败（{}）", e.code)))?;
+        Ok(protected.asset)
+    }
+    fn download_voice_fallback(
+        &self,
+        account: &str,
+        payload: &werc_domain::receive::ReceivedTextPayload,
+        context: &werc_domain::outbox::SendContext,
+        revision: i64,
+    ) -> Result<FileAsset, VoiceBackfillFailure> {
+        let verified_group = payload.route.as_ref().is_some_and(|r| r.valid_for(&context.sender_id) && r.conversation.ends_with("@chatroom"));
+        let mut message = payload.message.clone();
+        if message.metadata.is_none() {
+            message.metadata = werc_domain::message_card::received_xml(payload).map(str::to_owned);
+        }
+        let descriptor = werc_domain::received_media::voice_descriptor(&message, verified_group)
+            .map_err(|e| voice_failure("download", "VOICE_DOWNLOAD_DESCRIPTOR_INVALID", format!("语音消息无可用下载字段（{}）", e.code)))?;
+        let bytes = self.provider.download_received_voice(context, &descriptor.media)
+            .map_err(|e| voice_failure("download", "VOICE_DOWNLOAD_FAILED", format!("原生语音下载失败（{}）", e.code)))?;
+        self.save_backfilled_voice(account, payload, context, revision, bytes)
     }
     pub fn received_voice_silk_local(
         &self,

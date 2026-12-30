@@ -861,6 +861,13 @@ pub trait CapabilityProvider: Send + Sync {
             "未装配原生收藏媒体下载通道",
         ))
     }
+    fn download_received_voice(
+        &self,
+        _context: &werc_domain::outbox::SendContext,
+        _descriptor: &werc_domain::received_media::ReceivedImageDescriptor,
+    ) -> AppResult<zeroize::Zeroizing<Vec<u8>>> {
+        Err(AppError::new("RECEIVED_MEDIA_UNAVAILABLE", "未装配原生语音下载通道"))
+    }
     fn download_received_file(
         &self,
         _context: &werc_domain::outbox::SendContext,
