@@ -164,7 +164,7 @@ fn validate_voice_payload(
         return Err(error("LIVE_PROTOCOL_INVALID"));
     }
     let bytes = Zeroizing::new(hex::decode(encoded).map_err(|_| error("LIVE_PROTOCOL_INVALID"))?);
-    werc_domain::voice::silk_duration(&bytes).map_err(|_| error("LIVE_PROTOCOL_INVALID"))?;
+    werc_domain::voice::validate_received_voice(&bytes).map_err(|_| error("LIVE_PROTOCOL_INVALID"))?;
     Ok(Some(bytes))
 }
 
@@ -959,12 +959,18 @@ mod voice_tests {
             valid
         );
         assert!(validate_voice_payload(make(None)).unwrap().is_none());
+        let opus = b"#!OPUS_RAW_V1\x02\x01\x00\x03\x00\xf8\xff\xfe";
+        let bytes = validate_voice_payload(make(Some(hex::encode(opus)))).unwrap().unwrap();
+        assert_eq!(bytes.as_slice(), opus);
+        let wav = crate::voice_codec::decode(&bytes).unwrap();
+        assert_eq!(werc_domain::voice::voice_pcm(&wav).unwrap().len(), 640);
         for value in [
             String::new(),
             "a".into(),
             "gg".into(),
             "00".repeat(262145),
             hex::encode(&valid[..12]),
+            hex::encode(&opus[..20]),
         ] {
             assert!(validate_voice_payload(make(Some(value))).is_err());
         }

@@ -48,6 +48,23 @@ pub fn encode_at(exe: &Path, expected: &str, wav: &[u8]) -> AppResult<EncodedVoi
     })
 }
 pub fn decode(silk: &[u8]) -> AppResult<Zeroizing<Vec<u8>>> {
+    if silk.starts_with(werc_domain::voice::OPUS_RAW) {
+        // Opus supports decoding directly at our playback/ASR output rate.
+        let mut decoder = opus_decoder::OpusDecoder::new(16000, 1).map_err(|_| error())?;
+        let mut frame = Zeroizing::new(vec![0i16; decoder.max_frame_size_per_channel()]);
+        let mut pcm = Zeroizing::new(Vec::new());
+        werc_domain::voice::visit_opus_packets(silk, |packet| {
+            let count = decoder.decode(packet, &mut frame, false).map_err(|_| {
+                AppError::new("VOICE_OPUS_INVALID", "微信 Opus 语音包解码失败")
+            })?;
+            if count == 0 || pcm.len() + count * 2 > 60 * 16000 * 2 {
+                return Err(werc_domain::voice::invalid());
+            }
+            pcm.extend(frame[..count].iter().flat_map(|s| s.to_le_bytes()));
+            Ok(())
+        })?;
+        return pcm_wav(&pcm);
+    }
     let exe = std::env::current_exe().map_err(|_| error())?;
     decode_at(
         &exe.parent().ok_or_else(error)?.join("werc-voice-codec.exe"),
@@ -67,6 +84,9 @@ pub fn decode_at(exe: &Path, expected: &str, silk: &[u8]) -> AppResult<Zeroizing
     if pcm.len() != duration as usize * 32 {
         return Err(error());
     }
+    pcm_wav(&pcm)
+}
+fn pcm_wav(pcm: &[u8]) -> AppResult<Zeroizing<Vec<u8>>> {
     let n = pcm.len() as u32;
     let mut wav = Zeroizing::new(Vec::with_capacity(pcm.len() + 44));
     wav.extend_from_slice(b"RIFF");
@@ -81,7 +101,7 @@ pub fn decode_at(exe: &Path, expected: &str, silk: &[u8]) -> AppResult<Zeroizing
     wav.extend_from_slice(&16u16.to_le_bytes());
     wav.extend_from_slice(b"data");
     wav.extend_from_slice(&n.to_le_bytes());
-    wav.extend_from_slice(&pcm);
+    wav.extend_from_slice(pcm);
     werc_domain::media::inspect_wav(&wav)?;
     Ok(wav)
 }

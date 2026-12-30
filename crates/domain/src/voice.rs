@@ -47,6 +47,54 @@ pub fn silk_duration(bytes: &[u8]) -> AppResult<u32> {
     }
     Ok(packets * 20)
 }
+pub const OPUS_RAW: &[u8] = b"#!OPUS_RAW_V1";
+
+pub fn received_voice_name(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(OPUS_RAW) {
+        "received-voice.opus"
+    } else {
+        "received-voice.silk"
+    }
+}
+
+// Receive only: outbound native submissions still require canonical SILK.
+pub fn validate_received_voice(bytes: &[u8]) -> AppResult<()> {
+    if bytes.starts_with(OPUS_RAW) {
+        visit_opus_packets(bytes, |_| Ok(()))
+    } else {
+        silk_duration(bytes).map(|_| ())
+    }
+}
+
+pub fn visit_opus_packets(
+    bytes: &[u8],
+    mut visit: impl FnMut(&[u8]) -> AppResult<()>,
+) -> AppResult<()> {
+    // Rate index (8/12/16/24/48 kHz), channels, reserved byte.
+    if bytes.len() > 262144 || !bytes.starts_with(OPUS_RAW)
+        || !matches!(bytes.get(13..16), Some([0..=4, 1 | 2, 0]))
+    {
+        return Err(invalid());
+    }
+    let mut rest = &bytes[16..];
+    let mut packets = 0;
+    let mut has_audio = false;
+    while !rest.is_empty() {
+        let &[lo, hi, ref body @ ..] = rest else { return Err(invalid()) };
+        let len = u16::from_le_bytes([lo, hi]) as usize;
+        packets += 1;
+        if packets > 24000 || len > 1275 || len > body.len() {
+            return Err(invalid());
+        }
+        // Empty packet denotes loss; retain its position for concealment.
+        has_audio |= len != 0;
+        visit(&body[..len])?;
+        rest = &body[len..];
+    }
+    if !has_audio { return Err(invalid()); }
+    Ok(())
+}
+
 pub struct EncodedVoice {
     pub bytes: Zeroizing<Vec<u8>>,
     pub duration_ms: u32,
@@ -56,6 +104,20 @@ pub struct EncodedVoice {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn opus_is_receive_only_and_requires_complete_packets() {
+        let good = b"#!OPUS_RAW_V1\x02\x01\x00\x03\x00\xf8\xff\xfe";
+        assert!(validate_received_voice(good).is_ok());
+        assert!(silk_duration(good).is_err());
+        for n in 0..good.len() {
+            assert!(validate_received_voice(&good[..n]).is_err());
+        }
+        for (at, value) in [(13, 5), (14, 0), (15, 1), (17, 5)] {
+            let mut bad = *good;
+            bad[at] = value;
+            assert!(validate_received_voice(&bad).is_err());
+        }
+    }
     #[test]
     fn silk_rejects_truncation_and_packet_overflow() {
         let good = b"\x02#!SILK_V3\x02\x00\x01\x01";

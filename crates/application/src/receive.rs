@@ -266,7 +266,8 @@ impl Application {
                 return Err(corrupt());
             }
             let observation_id = protected.as_ref().ok_or_else(corrupt)?.id.clone();
-            let file = self.encrypt_file_local(account, "received-voice.silk", bytes.to_vec())?;
+            let name = werc_domain::voice::received_voice_name(bytes);
+            let file = self.encrypt_file_local(account, name, bytes.to_vec())?;
             let proof = self.send_digest(
                 account,
                 "received-voice-link",

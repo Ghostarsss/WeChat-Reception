@@ -1999,6 +1999,19 @@ fn voice_pending(f: &Fixture, bytes: Option<Vec<u8>>) {
     *f.provider.voice.lock().unwrap() = bytes.map(zeroize::Zeroizing::new);
 }
 #[test]
+fn voice_opus_survives_encrypted_cache_reopen_without_download() {
+    let f = Fixture::new();
+    let opus = b"#!OPUS_RAW_V1\x02\x01\x00\x03\x00\xf8\xff\xfe";
+    voice_pending(&f, Some(opus.to_vec()));
+    f.step().unwrap();
+    let pos = f.rows()[0].position;
+    let reopened = Arc::new(SqliteRepository::open(&f.path).unwrap());
+    let offline = Application::new(reopened, f.provider.clone());
+    let bytes = offline.received_voice_silk_local(&f.account, pos).unwrap();
+    assert_eq!(bytes.as_slice(), opus);
+    assert_eq!(f.provider.downloads.load(Ordering::SeqCst), 0);
+}
+#[test]
 fn voice_commit_is_atomic_on_asset_link_failure_and_ack_loss_reuses_asset() {
     let f = Fixture::new();
     let bytes = vec![0, 1, 2, 0, 255, 4];

@@ -208,16 +208,19 @@ fn query(c: &Connection, anchor: &LiveVoiceAnchor) -> Result<Option<String>, Str
         }
         joined.extend_from_slice(bytes);
     }
-    // Locate the SILK header: it may sit behind a short prefix on newer
-    // builds, and the leading 0x02 framing byte may be absent. Strip any
-    // prefix and normalize to the canonical \x02#!SILK_V3 stream. No
-    // header within the first 512 bytes remains invalid (no guessing at
-    // encrypted/foreign data).
+    // Keep the wire field silk_hex for compatibility. Only SILK takes
+    // the extra 0x02 byte; Opus must retain its own 16-byte header.
     const HEADER: &[u8] = b"#!SILK_V3";
+    const OPUS: &[u8] = b"#!OPUS_RAW_V1";
     let search = &joined[..joined.len().min(512)];
     let offset = search
         .windows(HEADER.len())
         .position(|w| w == HEADER);
+    if let Some(start) = search.windows(OPUS.len()).position(|w| w == OPUS)
+        && offset.is_none_or(|silk| start < silk)
+    {
+        return Ok(Some(hex::encode(&joined[start..])));
+    }
     let Some(offset) = offset else {
         let class = match joined.first() {
             Some(0x00) => "LIVE_VOICE_INVALID_HEADER_00",
@@ -274,6 +277,14 @@ mod tests {
             rusqlite::params![chat, time, server, bytes],
         )
         .unwrap();
+    }
+    #[test]
+    fn opus_header_across_shards_is_not_rewritten_as_silk() {
+        let c = fixture();
+        let data = b"#!OPUS_RAW_V1\x02\x01\x00\x03\x00\xf8\xff\xfe";
+        insert_shard(&c, "1", &data[6..]);
+        insert_shard(&c, "0", b"\x04#!OPUS");
+        assert_eq!(query(&c, &tolerant_anchor(0)).unwrap(), Some(hex::encode(data)));
     }
     #[test]
     fn voice_is_bound_to_conversation_server_id_and_timestamp() {

@@ -448,7 +448,7 @@ impl Application {
                 }
                 // Keep media-library classification primary, note download code.
                 if let Some(e) = &mut last_error {
-                    e.error.message = format!("{}；原生下载亦失败（{}）", e.error.message, dl.error.code);
+                    e.error.message = format!("{}；{}（{}）", e.error.message, dl.error.message, dl.error.code);
                 }
             }
         }
@@ -486,13 +486,14 @@ impl Application {
         } else {
             silk
         };
-        if silk.is_empty() || silk.len() > 262144 || werc_domain::voice::silk_duration(&silk).is_err() {
+        if silk.len() > 262144 || werc_domain::voice::validate_received_voice(&silk).is_err() {
             return Err(voice_failure("validate", "VOICE_SILK_INVALID", "语音数据无效（VOICE_BACKFILL_SILK_INVALID）".into()));
         }
         if self.checked_send_context(account, "filehelper").ok() != Some((context.clone(), revision)) {
             return Err(voice_failure("check_login", "VOICE_CONTEXT_CHANGED", "读取期间连接或身份已变化，请重试（VOICE_BACKFILL_CONTEXT）".into()));
         }
-        let protected = self.encrypt_file_local(account, "received-voice.silk", silk.to_vec())
+        let name = werc_domain::voice::received_voice_name(&silk);
+        let protected = self.encrypt_file_local(account, name, silk.to_vec())
             .map_err(|e| voice_failure("save", "VOICE_BACKFILL_SAVE_FAILED", format!("语音保存失败（{}）", e.code)))?;
         let proof = self.send_digest(account, "received-voice-link", &(&payload.id, &protected.asset.id, &protected.asset.sha256))
             .map_err(|e| voice_failure("save", "VOICE_BACKFILL_SAVE_FAILED", format!("语音关联失败（{}）", e.code)))?;
@@ -530,7 +531,10 @@ impl Application {
                 AppError::new("RECEIVED_MEDIA_NOT_FOUND", "没有保存内联语音或缓存已过期")
             })?;
         let mut file = self.decrypt_file_local(account, &asset.id)?;
-        if file.file_name != "received-voice.silk" || file.bytes.len() > 262144 {
+        // Older inline assets used the .silk name regardless of codec.
+        if (file.file_name != "received-voice.silk"
+            && file.file_name != werc_domain::voice::received_voice_name(&file.bytes))
+            || file.bytes.len() > 262144 {
             return Err(AppError::new(
                 "RECEIVED_MEDIA_CORRUPTED",
                 "语音格式关联无效",

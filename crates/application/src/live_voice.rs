@@ -63,7 +63,7 @@ impl Application {
                 AppError::new("LIVE_VOICE_NOT_CACHED", "微信本地媒体库中尚无这条语音")
             })?;
         lease.check()?;
-        werc_domain::voice::silk_duration(&silk)?;
+        werc_domain::voice::validate_received_voice(&silk)?;
         let wav = self.provider.decode_received_voice(&silk)?;
         lease.check()?;
         let protected = self.encrypt_audio_local(account, wav.to_vec())?;

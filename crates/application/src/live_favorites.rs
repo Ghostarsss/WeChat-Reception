@@ -309,7 +309,7 @@ impl Application {
         }
         let (bytes, mime, name) = match d.kind {
             3 => {
-                werc_domain::voice::silk_duration(&bytes)?;
+                werc_domain::voice::validate_received_voice(&bytes)?;
                 (
                     self.provider.decode_received_voice(&bytes)?,
                     "audio/wav",
