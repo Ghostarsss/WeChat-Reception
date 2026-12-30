@@ -424,7 +424,9 @@ int main(int argc,char**) {
     dl.message_id=video_download_limit+1;check(!download_descriptor_valid(dl),"video over maximum rejected");dl.message_id=100;
     dl.dropped=1;check(download_descriptor_valid(dl),"original image descriptor accepted");
     dl.message_id=image_limit+1;check(!download_descriptor_valid(dl),"original image size quota");dl.message_id=100;
-    dl.dropped=3;check(!download_descriptor_valid(dl),"unrequested thumbnail rejected");dl.dropped=2;
+    dl.dropped=3;check(download_descriptor_valid(dl),"bounded voice download descriptor");
+    dl.message_id=262145;check(!download_descriptor_valid(dl),"voice download size quota");dl.message_id=100;
+    dl.dropped=6;check(!download_descriptor_valid(dl),"unknown download type rejected");dl.dropped=2;
     dl.text[0]='h';check(!download_descriptor_valid(dl),"download no arbitrary URL");dl.text[0]='a';
     dl.text[769]='x';check(!download_descriptor_valid(dl),"download AES hex required");dl.text[769]='0';
     ImageStage download_owned;download_owned.bytes=png;check(image_stage_file(download_owned),"owned download byte fixture");
